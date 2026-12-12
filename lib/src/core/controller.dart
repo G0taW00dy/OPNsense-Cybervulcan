@@ -13,6 +13,7 @@ import '../net/router_link.dart';
 import '../net/tailscale_engine.dart';
 import '../net/tunnel.dart';
 import '../platform/vpn_modes.dart';
+import 'wg_conf.dart' show parseWgQuick, protonConfProblem;
 import 'bypass.dart';
 import 'client_factory.dart';
 import 'config.dart';
@@ -223,6 +224,10 @@ class CybervulcanController extends ChangeNotifier {
     config = prefs.loadConfig();
     _creds = await secrets.read();
     await _loadWireGuard();
+    homeLink.startProton = _startProton;
+    homeLink.stopProton = () async {
+      if (link.tunnel case final NativeTunnel t) t.protonDown();
+    };
     _rebuildClient();
     await refresh();
     _schedule();
@@ -1846,6 +1851,50 @@ class CybervulcanController extends ChangeNotifier {
       if (serverListNote != null) lastActionError = 'Server list: $serverListNote';
       notifyListeners();
     }
+  }
+
+  /// v2.3: checks and stores the Proton WireGuard config for "Home + Proton"
+  /// (secure storage only; settings keep its server as a label). Returns the
+  /// problem, or null. Empty [text] removes it.
+  Future<String?> saveProtonConf(String text) async {
+    if (text.trim().isEmpty) {
+      await secrets.writeProtonConf(null);
+      await saveSettings(config.copyWith(protonConfName: ''));
+      return null;
+    }
+    final c = parseWgQuick(text);
+    final problem = protonConfProblem(c);
+    if (problem != null) return problem;
+    await secrets.writeProtonConf(text);
+    await saveSettings(config.copyWith(protonConfName: '${c.endpointHost}:${c.endpointPort ?? 51820}'));
+    return null;
+  }
+
+  Future<String?> _startProton() async {
+    final t = link.tunnel;
+    if (t is! NativeTunnel) return 'The Proton tunnel needs the remote-access library.';
+    final text = await secrets.readProtonConf();
+    if (text == null || text.trim().isEmpty) return 'Add your Proton WireGuard config first (Remote access).';
+    final c = parseWgQuick(text);
+    final problem = protonConfProblem(c);
+    if (problem != null) return problem;
+    final String endpoint;
+    try {
+      endpoint = await resolveEndpoint(c.endpointHost!, c.endpointPort ?? 51820);
+    } on Object catch (e) {
+      return 'Proton server ${c.endpointHost} could not be found: $e';
+    }
+    final err = t.protonUp({
+      'privateKey': c.privateKey,
+      'peerPublicKey': c.serverPublicKey,
+      if ((c.presharedKey ?? '').isNotEmpty) 'presharedKey': c.presharedKey,
+      'endpoint': endpoint,
+      'address': c.address!.split(',').first.trim(),
+      'allowedIPs': const ['0.0.0.0/0'],
+      'keepalive': (c.keepalive ?? 0) > 0 ? c.keepalive : 25,
+      'mtu': 1280,
+    });
+    return err == null ? null : 'Proton tunnel: $err';
   }
 
   /// Makes a new WireGuard keypair for this device. The private key goes

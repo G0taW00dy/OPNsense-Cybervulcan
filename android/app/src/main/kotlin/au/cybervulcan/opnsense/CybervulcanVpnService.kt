@@ -7,6 +7,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
@@ -50,6 +53,10 @@ class CybervulcanVpnService : VpnService() {
         // only has to be a private address unlikely to be a real LAN.
         private const val IFACE_ADDRESS = "10.233.233.1"
 
+        // v2.3 split DNS: the VPN's DNS server. Go answers it in-process
+        // (home names through the home tunnel, the rest elsewhere).
+        private const val SPLIT_DNS_ADDRESS = "10.233.233.53"
+
         @Volatile
         var running = false
             private set
@@ -78,6 +85,56 @@ class CybervulcanVpnService : VpnService() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+
+    // v2.3: re-open the tunnels' sockets when the phone changes network (tower,
+    // Wi-Fi <-> mobile) and let split DNS follow the new network's DNS.
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private val networkChanged = Runnable {
+        if (!running) return@Runnable
+        try {
+            CvNative.networkChanged(JSONObject().put("dns", JSONArray(networkDns())).toString())
+        } catch (e: Throwable) {
+            // Older library without the call: the Go watchdog still rebinds.
+        }
+    }
+
+    /** DNS servers of the phone's own network (this app is outside the VPN). */
+    private fun networkDns(): List<String> = try {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val lp = cm.getLinkProperties(cm.activeNetwork)
+        lp?.dnsServers?.mapNotNull { it.hostAddress?.substringBefore('%') } ?: emptyList()
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun watchNetwork() {
+        if (netCallback != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            private fun later() {
+                handler.removeCallbacks(networkChanged)
+                handler.postDelayed(networkChanged, 1_500)
+            }
+            override fun onAvailable(network: Network) = later()
+            override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = later()
+        }
+        try {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb)
+            netCallback = cb
+        } catch (e: Exception) {
+            // Not fatal: the Go watchdog rebinds a stuck tunnel by itself.
+        }
+    }
+
+    private fun unwatchNetwork() {
+        handler.removeCallbacks(networkChanged)
+        netCallback?.let {
+            try {
+                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it)
+            } catch (e: Exception) {
+            }
+        }
+        netCallback = null
+    }
     private var lastTransportUp: Boolean? = null
     private val refresh = object : Runnable {
         override fun run() {
@@ -133,13 +190,20 @@ class CybervulcanVpnService : VpnService() {
         val mtu = cfg.optInt("mtu", 1280)
         val routes = cfg.optJSONArray("routes") ?: JSONArray()
         val dns = cfg.optString("dns", "")
+        val split = cfg.optJSONObject("split")
 
         if (running) {
             CvNative.vpnStop() // closes the old interface
             running = false
         }
         val builder = Builder()
-            .setSession(if (newMode == "everything") "Cybervulcan - everything via home" else "Cybervulcan - home devices")
+            .setSession(
+                when (newMode) {
+                    "everything" -> "Cybervulcan - everything via home"
+                    "dual" -> "Cybervulcan - home + Proton"
+                    else -> "Cybervulcan - home devices"
+                }
+            )
             .setMtu(mtu)
             .addAddress(IFACE_ADDRESS, 32)
             .setBlocking(true)
@@ -155,11 +219,15 @@ class CybervulcanVpnService : VpnService() {
                 if (!addr.contains(':')) anyV4 = true
             }
             if (!anyV4) return "No home devices to route."
-            if (dns.isNotEmpty()) builder.addDnsServer(dns)
+            if (split != null) {
+                // v2.3: every lookup goes to the in-app DNS splitter.
+                if (newMode != "everything" && newMode != "dual") builder.addRoute(SPLIT_DNS_ADDRESS, 32)
+                builder.addDnsServer(SPLIT_DNS_ADDRESS)
+            } else if (dns.isNotEmpty()) builder.addDnsServer(dns)
         } catch (e: Exception) {
             return "Invalid route or DNS server: ${e.message}"
         }
-        if (newMode != "everything") {
+        if (newMode == "home") {
             // Split tunnel: IPv6 keeps using the normal network. (With no
             // IPv6 route Android would otherwise block IPv6 for all apps.)
             builder.allowFamily(OsConstants.AF_INET6)
@@ -179,7 +247,13 @@ class CybervulcanVpnService : VpnService() {
             .put("mtu", mtu)
             .put("transport", cfg.optString("transport", "wireguard"))
             .put("allowed", cfg.optJSONArray("allowed") ?: JSONArray())
-        if (dns.isNotEmpty()) goCfg.put("dns", dns)
+        if (split != null) {
+            // The phone's own DNS is the upstream for other names unless the
+            // app gave one (Proton's DNS in "Home + Proton").
+            val ups = split.optJSONArray("upstream")
+            if (ups == null || ups.length() == 0) split.put("upstream", JSONArray(networkDns()))
+            goCfg.put("split", split)
+        } else if (dns.isNotEmpty()) goCfg.put("dns", dns)
         val reply = try {
             JSONObject(CvNative.vpnStart(pfd.detachFd(), goCfg.toString()))
         } catch (e: Throwable) {
@@ -192,6 +266,7 @@ class CybervulcanVpnService : VpnService() {
         lastError = null
         lastTransportUp = null
         goForeground()
+        watchNetwork()
         handler.removeCallbacks(refresh)
         handler.post(refresh)
         return null
@@ -199,6 +274,7 @@ class CybervulcanVpnService : VpnService() {
 
     private fun stopVpn() {
         handler.removeCallbacks(refresh)
+        unwatchNetwork()
         if (CvNative.loadError == null) {
             try {
                 CvNative.vpnStop()
@@ -230,7 +306,11 @@ class CybervulcanVpnService : VpnService() {
 
     // ------------------------------------------------------------ notification
 
-    private fun modeLabel() = if (mode == "everything") "Everything" else "Home devices only"
+    private fun modeLabel() = when (mode) {
+        "everything" -> "Everything"
+        "dual" -> "Home + Proton"
+        else -> "Home devices only"
+    }
 
     private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
         this, 0,

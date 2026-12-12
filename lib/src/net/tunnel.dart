@@ -181,6 +181,40 @@ class NativeTunnel implements AppTunnel {
 
   String get version => _take(_version());
 
+  /// v2.3 "Home + Proton": starts the second (Proton) tunnel from [spec]
+  /// (tunnel.Config JSON without target/token). Returns null or the error.
+  String? protonUp(Map<String, Object?> spec) {
+    final fn = _lib.lookupFunction<_UpFn, _UpFn>('cvwg_proton_up');
+    final arg = jsonEncode(spec).toNativeUtf8();
+    final String out;
+    try {
+      out = _take(fn(arg));
+    } finally {
+      // The JSON holds the private key: wipe it before freeing.
+      final bytes = arg.cast<Uint8>();
+      var i = 0;
+      while (bytes[i] != 0) {
+        bytes[i++] = 0;
+      }
+      malloc.free(arg);
+    }
+    final j = jsonDecode(out);
+    if (j is Map && j['up'] == true) return null;
+    return j is Map && j['error'] != null ? '${j['error']}' : 'the Proton tunnel did not start';
+  }
+
+  void protonDown() => _lib.lookupFunction<_VoidC, _VoidD>('cvwg_proton_down')();
+
+  /// The Proton tunnel's status (same fields as [status]).
+  TunnelStatus protonStatus() {
+    try {
+      final j = jsonDecode(_take(_lib.lookupFunction<_StrFn, _StrFn>('cvwg_proton_status')()));
+      return j is Map<String, dynamic> ? TunnelStatus.fromJson(j) : const TunnelStatus();
+    } on Object catch (_) {
+      return const TunnelStatus();
+    }
+  }
+
   /// v2.2.5: checks [path] against a minisign signature ([minisig] = the
   /// text of the .minisig file) made with [publicKey]. Returns null when the
   /// signature is valid, otherwise the reason.

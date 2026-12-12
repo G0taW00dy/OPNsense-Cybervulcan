@@ -15,7 +15,7 @@ import org.json.JSONObject
  * MethodChannel "cybervulcan/vpn" (Dart: lib/src/platform/vpn_modes.dart).
  *
  *  prepare            -> true when the user has allowed this app's VPN (asks once)
- *  start {mode, routes, allowed, dns, mtu, transport} -> null, or error "vpn_failed"
+ *  start {mode, routes, allowed, dns, mtu, transport, split} -> null, or error "vpn_failed"
  *  stop               -> null
  *  status             -> {running, mode, lastError, native: {..Go status..}}
  *  otherVpnActive     -> true when some other app's VPN is connected
@@ -47,6 +47,8 @@ class VpnChannel(private val activity: Activity, messenger: BinaryMessenger) {
                         .put("dns", call.argument<String>("dns") ?: "")
                         .put("mtu", call.argument<Int>("mtu") ?: 1280)
                         .put("transport", call.argument<String>("transport") ?: "wireguard")
+                    // v2.3 split DNS: {homeSuffixes, homeDns, upstream, upstreamVia}
+                    call.argument<Map<String, Any?>>("split")?.let { cfg.put("split", JSONObject(it)) }
                     if (VpnService.prepare(activity) != null) {
                         result.error("vpn_not_allowed", "Allow Cybervulcan's VPN first.", null)
                     } else {

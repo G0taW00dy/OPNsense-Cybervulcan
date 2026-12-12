@@ -14,6 +14,7 @@ import '../platform/vpn_modes.dart' show HomeLinkState;
 import '../platform/vpn_modes_windows.dart' show WindowsSystemVpn;
 import 'bypass_dialog.dart';
 import 'format.dart';
+import 'remote_modes_editor.dart' show QuickModeSwitch;
 import 'servers_page.dart';
 import 'theme.dart';
 import 'update_widgets.dart';
@@ -86,6 +87,7 @@ class _StatusPageState extends State<StatusPage> {
             padding: const EdgeInsets.all(16),
             children: [
               _HeaderCard(snapshot: s, controller: c),
+              QuickModeSwitch(controller: c),
               if (widget.updates != null) UpdateBanner(updates: widget.updates!),
               if (c.config.isPlainHttp) ...[
                 const SizedBox(height: 12),

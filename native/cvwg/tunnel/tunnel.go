@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/G0taW00dy/opnsense-cybervulcan/native/cvwg/forward"
 	"golang.zx2c4.com/wireguard/conn"
@@ -57,6 +58,8 @@ type Config struct {
 	PersistentKeepalive int `json:"keepalive"`
 
 	// Target is the only destination the forwarder dials, e.g. "10.10.10.254:443".
+	// Empty (with an empty Token) = no loopback forwarder: the tunnel is only
+	// used through DialContext (v2.3: the Proton tunnel of "Home + Proton").
 	Target string `json:"target"`
 
 	// Token is the base64 access token (TokenSize bytes).
@@ -74,6 +77,8 @@ type Status struct {
 	RxBytes       int64  `json:"rx"`
 	TxBytes       int64  `json:"tx"`
 	LastError     string `json:"lastError,omitempty"`
+	// Rebinds counts watchdog / network-change socket rebinds (v2.3).
+	Rebinds int64 `json:"rebinds"`
 }
 
 // Tunnel is one running user-space WireGuard client plus its forwarder.
@@ -88,6 +93,8 @@ type Tunnel struct {
 	mu      sync.Mutex
 	lastErr string
 	closed  bool
+	rebinds int64
+	stop    chan struct{}
 }
 
 func keyHex(name, b64 string, optional bool) (string, error) {
@@ -186,13 +193,18 @@ func Start(c Config) (*Tunnel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tunnel address %q is not valid", c.Address)
 	}
-	target, err := netip.ParseAddrPort(strings.TrimSpace(c.Target))
-	if err != nil {
-		return nil, fmt.Errorf("target %q must be ip:port", c.Target)
-	}
-	token, err := forward.ParseToken(c.Token)
-	if err != nil {
-		return nil, err
+	var target netip.AddrPort
+	noForwarder := strings.TrimSpace(c.Target) == "" && strings.TrimSpace(c.Token) == ""
+	var token []byte
+	if !noForwarder {
+		target, err = netip.ParseAddrPort(strings.TrimSpace(c.Target))
+		if err != nil {
+			return nil, fmt.Errorf("target %q must be ip:port", c.Target)
+		}
+		token, err = forward.ParseToken(c.Token)
+		if err != nil {
+			return nil, err
+		}
 	}
 	mtu := c.MTU
 	if mtu <= 0 {
@@ -203,7 +215,7 @@ func Start(c Config) (*Tunnel, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Tunnel{target: target, allowed: allowed}
+	t := &Tunnel{target: target, allowed: allowed, stop: make(chan struct{})}
 	logger := &device.Logger{
 		Verbosef: device.DiscardLogf,
 		Errorf: func(format string, args ...any) {
@@ -227,17 +239,87 @@ func Start(c Config) (*Tunnel, error) {
 		return nil, fmt.Errorf("wireguard up: %w", err)
 	}
 	t.dev, t.tnet = dev, tnet
-	fwd, err := forward.Start(token, t.dial, t.setErr)
-	if err != nil {
-		dev.Close()
-		return nil, fmt.Errorf("loopback listener: %w", err)
+	if !noForwarder {
+		fwd, err := forward.Start(token, t.dial, t.setErr)
+		if err != nil {
+			dev.Close()
+			return nil, fmt.Errorf("loopback listener: %w", err)
+		}
+		t.fwd = fwd
 	}
-	t.fwd = fwd
+	go t.watchdog()
 	return t, nil
 }
 
-// Port is the loopback port of the forwarder.
-func (t *Tunnel) Port() int { return t.fwd.Port() }
+// Port is the loopback port of the forwarder (0 without one).
+func (t *Tunnel) Port() int {
+	if t.fwd == nil {
+		return 0
+	}
+	return t.fwd.Port()
+}
+
+// Watchdog tuning (v2.3). WireGuard re-handshakes every 2 minutes while
+// packets flow, so a session that is sending but has no handshake for
+// staleAfter is stuck - typically the UDP socket still sits on a network the
+// phone has left (mobile tower / Wi-Fi change, IPv6-only carrier NAT64
+// re-mapping). BindUpdate re-opens the sockets on the current network.
+var (
+	watchEvery = 10 * time.Second
+	staleAfter = 150 * time.Second
+	firstAfter = 20 * time.Second
+	timeNow    = time.Now
+)
+
+// Rebind re-opens the tunnel's UDP sockets on the current network (call it
+// on a network change). Safe to call any time.
+func (t *Tunnel) Rebind() {
+	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		return
+	}
+	t.rebinds++
+	t.mu.Unlock()
+	if err := t.dev.BindUpdate(); err != nil {
+		t.setErr(fmt.Errorf("rebind: %w", err))
+	}
+}
+
+// needsRebind decides from two samples whether the tunnel is stuck: it sent
+// something since the last check but has not had a handshake for too long.
+func needsRebind(started, now time.Time, lastHandshake int64, txBefore, txNow int64) bool {
+	if txNow <= txBefore {
+		return false // nothing to send: an idle tunnel is fine
+	}
+	if lastHandshake == 0 {
+		return now.Sub(started) >= firstAfter
+	}
+	return now.Sub(time.Unix(lastHandshake, 0)) >= staleAfter
+}
+
+func (t *Tunnel) watchdog() {
+	started := timeNow()
+	var lastTx int64 = -1
+	var lastRebind time.Time
+	tk := time.NewTicker(watchEvery)
+	defer tk.Stop()
+	for {
+		select {
+		case <-t.stop:
+			return
+		case <-tk.C:
+		}
+		st := t.Status()
+		now := timeNow()
+		if lastTx >= 0 && now.Sub(lastRebind) >= staleAfter/2 &&
+			needsRebind(started, now, st.LastHandshake, lastTx, st.TxBytes) {
+			lastRebind = now
+			t.Rebind()
+		}
+		lastTx = st.TxBytes
+	}
+}
 
 func (t *Tunnel) dial(ctx context.Context) (net.Conn, error) {
 	rc, err := t.tnet.DialContextTCPAddrPort(ctx, t.target)
@@ -322,6 +404,7 @@ func (t *Tunnel) Status() Status {
 	}
 	t.mu.Lock()
 	s.LastError = t.lastErr
+	s.Rebinds = t.rebinds
 	t.mu.Unlock()
 	return s
 }
@@ -335,6 +418,9 @@ func (t *Tunnel) Close() {
 	}
 	t.closed = true
 	t.mu.Unlock()
-	t.fwd.Close()
+	close(t.stop)
+	if t.fwd != nil {
+		t.fwd.Close()
+	}
 	t.dev.Close()
 }

@@ -390,4 +390,39 @@ void main() {
     expect(modeUnavailable(ts, 'home', windows: true), contains('WireGuard'));
     expect(modeUnavailable(ts, 'app', windows: true), isNull);
   });
+
+  group('v2.3 Home + Proton and split DNS', () {
+    test('dual routes everything, dials home only for home devices', () {
+      final d = cfgFor('dual', devices: '10.10.10.5');
+      expect(d.mode, 'dual');
+      expect(systemVpnRoutes(d), ['0.0.0.0/0', '::/0']);
+      expect(systemVpnAllowed(d), ['10.10.10.5/32', '10.10.10.254/32']);
+      expect(tunnelAllowedIps(d), containsAll(['10.10.10.5/32']));
+      expect(remoteModeProblems(d), contains(contains('Proton WireGuard config')));
+      expect(remoteModeProblems(d.copyWith(protonConfName: 'server:51820')), isEmpty);
+    });
+
+    test('split DNS: router for home names, Proton DNS in dual, phone DNS in home', () {
+      final h = cfgFor('home', devices: '10.10.10.5').copyWith(certName: 'router.example.com', homeDomains: 'lan, .Other.test.');
+      final sh = systemVpnSplit(h)!;
+      expect(sh['homeDns'], '10.10.10.254');
+      expect(sh['homeSuffixes'], containsAll(['example.com', 'home.arpa', 'lan', 'other.test']));
+      expect(sh['upstream'], isEmpty);
+      final sd = systemVpnSplit(cfgFor('dual'))!;
+      expect(sd['upstream'], [protonDnsServer]);
+      expect(sd['upstreamVia'], 'proton');
+      expect(systemVpnSplit(cfgFor('everything')), isNull);
+      expect(systemVpnSplit(cfgFor('app')), isNull);
+    });
+
+    test('home name suffix keeps country second-level domains', () {
+      expect(cfgFor('home').copyWith(certName: 'ha.example.com.au').homeDnsSuffixes, contains('example.com.au'));
+      expect(cfgFor('home').copyWith(certName: '10.10.10.254').homeDnsSuffixes, ['home.arpa']);
+    });
+
+    test('dual is Android only', () {
+      expect(modeUnavailable(cfgFor('dual'), 'dual', windows: true), contains('Android'));
+      expect(modeUnavailable(cfgFor('dual'), 'dual', windows: false), isNull);
+    });
+  });
 }

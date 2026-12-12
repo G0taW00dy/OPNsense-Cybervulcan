@@ -150,3 +150,14 @@ WgQuickImport parseWgQuick(String text) {
     warnings: warnings,
   );
 }
+
+/// v2.3: what is missing from a Proton (or other provider) WireGuard config
+/// for "Home + Proton", or null when it can be used.
+String? protonConfProblem(WgQuickImport c) {
+  if (c.privateKey == null || !isWireGuardKey(c.privateKey!)) return 'The config has no valid PrivateKey.';
+  if (c.serverPublicKey == null || !isWireGuardKey(c.serverPublicKey!)) return 'The config has no valid server PublicKey.';
+  if ((c.endpointHost ?? '').isEmpty) return 'The config has no Endpoint.';
+  final a = (c.address ?? '').split(',').first.trim().split('/').first;
+  if (ipv4ToInt(a) == null) return 'The config needs an IPv4 Address (e.g. 10.2.0.2/32).';
+  return null;
+}

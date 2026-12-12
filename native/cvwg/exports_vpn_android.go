@@ -91,3 +91,8 @@ func Java_au_cybervulcan_opnsense_CvNative_vpnStatus(env *C.JNIEnv, obj C.jobjec
 
 //export Java_au_cybervulcan_opnsense_CvNative_vpnStop
 func Java_au_cybervulcan_opnsense_CvNative_vpnStop(env *C.JNIEnv, obj C.jobject) { vpnStop() }
+
+//export Java_au_cybervulcan_opnsense_CvNative_networkChanged
+func Java_au_cybervulcan_opnsense_CvNative_networkChanged(env *C.JNIEnv, obj C.jobject, cfgJSON C.jstring) C.jstring {
+	return newJString(env, networkChangedJSON(goJString(env, cfgJSON)))
+}

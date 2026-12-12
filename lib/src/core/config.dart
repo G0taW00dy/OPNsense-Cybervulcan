@@ -82,6 +82,8 @@ class AppConfig {
     this.tailscaleBuiltIn = true,
     this.homeDevices = '',
     this.everythingDns = '',
+    this.homeDomains = '',
+    this.protonConfName = '',
     this.vpnProvider = '',
     this.mainKeyExpiry = '',
     this.backupKeyExpiry = '',
@@ -254,6 +256,15 @@ class AppConfig {
   /// the router.
   final String everythingDns;
 
+  /// v2.3: extra home name suffixes looked up through the router in "Home
+  /// devices only" and "Home + Proton" (comma separated, e.g. home.arpa).
+  /// The router certificate's domain is always included ([homeDnsSuffixes]).
+  final String homeDomains;
+
+  /// v2.3: label of the Proton WireGuard config saved for "Home + Proton"
+  /// (its server endpoint; the config itself lives in SecretStore). Empty = none.
+  final String protonConfName;
+
   /// VPN provider profile for the server switcher: `proton`, `mullvad` or `other` (empty = guess from [vpnName]).
   final String vpnProvider;
 
@@ -311,10 +322,32 @@ class AppConfig {
     return const {'wireguard', 'tailscale', 'auto'}.contains(t) ? t : 'wireguard';
   }
 
-  /// [remoteMode], validated (`app`, `home` or `everything`).
+  /// [remoteMode], validated (`app`, `home`, `everything` or `dual` = Home + Proton).
   String get mode {
     final m = remoteMode.trim().toLowerCase();
-    return const {'app', 'home', 'everything'}.contains(m) ? m : 'app';
+    return const {'app', 'home', 'everything', 'dual'}.contains(m) ? m : 'app';
+  }
+
+  /// v2.3: name suffixes answered by the router's DNS in the split modes:
+  /// the router certificate's domain (router.example.com -> example.com),
+  /// `home.arpa`, and [homeDomains].
+  List<String> get homeDnsSuffixes {
+    final out = <String>{'home.arpa'};
+    final cn = certName.trim().toLowerCase();
+    final parts = cn.split('.').where((p) => p.isNotEmpty).toList();
+    if (parts.length >= 2 && !RegExp(r'^[0-9.]+$').hasMatch(cn)) {
+      // Keep three labels for two-letter country domains (example.com.au).
+      final keep = parts.length >= 3 && parts.last.length == 2 &&
+              const {'com', 'net', 'org', 'gov', 'edu', 'id', 'asn', 'co'}.contains(parts[parts.length - 2])
+          ? 3
+          : 2;
+      out.add(parts.sublist(parts.length - (keep > parts.length ? parts.length : keep)).join('.'));
+    }
+    for (final d in homeDomains.split(RegExp(r'[,\s]+'))) {
+      final t = d.trim().toLowerCase().replaceAll(RegExp(r'^\.+|\.+$'), '');
+      if (t.isNotEmpty) out.add(t);
+    }
+    return out.toList();
   }
 
   /// [homeDevices] as canonical CIDRs (a bare IP becomes /32); invalid entries dropped.
@@ -454,6 +487,8 @@ class AppConfig {
     bool? tailscaleBuiltIn,
     String? homeDevices,
     String? everythingDns,
+    String? homeDomains,
+    String? protonConfName,
     String? vpnProvider,
     String? mainKeyExpiry,
     String? backupKeyExpiry,
@@ -533,6 +568,8 @@ class AppConfig {
         tailscaleBuiltIn: tailscaleBuiltIn ?? this.tailscaleBuiltIn,
         homeDevices: homeDevices ?? this.homeDevices,
         everythingDns: everythingDns ?? this.everythingDns,
+        homeDomains: homeDomains ?? this.homeDomains,
+        protonConfName: protonConfName ?? this.protonConfName,
         vpnProvider: vpnProvider ?? this.vpnProvider,
         mainKeyExpiry: mainKeyExpiry ?? this.mainKeyExpiry,
         backupKeyExpiry: backupKeyExpiry ?? this.backupKeyExpiry,
@@ -613,6 +650,8 @@ class AppConfig {
         'tailscaleBuiltIn': tailscaleBuiltIn,
         'homeDevices': homeDevices,
         'everythingDns': everythingDns,
+        'homeDomains': homeDomains,
+        'protonConfName': protonConfName,
         'vpnProvider': vpnProvider,
         'mainKeyExpiry': mainKeyExpiry,
         'backupKeyExpiry': backupKeyExpiry,
@@ -745,6 +784,8 @@ class AppConfig {
           : !(b('tailscaleEnabled', false) && !j.containsKey('remoteTransport')) && d.tailscaleBuiltIn,
       homeDevices: s('homeDevices', d.homeDevices),
       everythingDns: s('everythingDns', d.everythingDns),
+      homeDomains: s('homeDomains', d.homeDomains),
+      protonConfName: s('protonConfName', d.protonConfName),
       vpnProvider: s('vpnProvider', d.vpnProvider),
       mainKeyExpiry: s('mainKeyExpiry', d.mainKeyExpiry),
       backupKeyExpiry: s('backupKeyExpiry', d.backupKeyExpiry),

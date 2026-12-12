@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.0 (pre-release)
+Remote access on the phone, away from home.
+- New mode "Home + Proton" (Android): home devices go through the home tunnel, everything else straight from the phone through your own Proton (or other provider's) WireGuard config - full mobile speed and Proton at the same time, in Android's one VPN slot. Paste the provider's WireGuard file under Remote access; it is kept in secure storage only. Home names are looked up by the router, all other names by Proton's DNS; IPv6 is blocked so nothing leaks around Proton.
+- Split DNS in "Home devices only" (Android): home names (the router certificate's domain, home.arpa, and any you add) are looked up by the router through the tunnel, IPv4 only. On an IPv6-only mobile network the carrier's DNS answered them with a made-up IPv6 address that goes out over the carrier instead of the tunnel, so apps (e.g. Home Assistant) kept timing out with "Connection lost". Other names still use the phone's own network.
+- Tunnel watchdog: if a tunnel is sending but has had no WireGuard handshake for 2.5 minutes (it stopped forwarding, e.g. after the phone changed tower or network), it re-opens its connection by itself. Android also re-opens the tunnels straight away when the phone's network changes.
+- Mode switch on the Status page: App only / Home / Home + Proton / Everything, no trip through Settings.
+
 ## 2.2.10 (pre-release)
 Includes 2.2.9 (test build, not promoted):
 - Android home-screen widget follows the phone's theme: a white card with dark text in light mode, the usual dark card in dark mode (Android 12 and newer switch straight away). The mountain art stays inside the card's rounded corner.

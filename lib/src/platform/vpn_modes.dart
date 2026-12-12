@@ -18,6 +18,7 @@ class SystemVpnRequest {
     this.mtu = 1280,
     this.transport = 'wireguard',
     this.config,
+    this.split,
   });
 
   /// From [AppConfig]: routes, allowed destinations and DNS for its mode.
@@ -28,6 +29,8 @@ class SystemVpnRequest {
         dns: systemVpnDns(cfg),
         transport: transport,
         config: cfg,
+        // v2.3 split DNS: Android only (the Windows adapter keeps its own DNS).
+        split: Platform.isAndroid ? systemVpnSplit(cfg) : null,
       );
 
   /// The settings this request came from (Windows needs the endpoint and
@@ -43,6 +46,9 @@ class SystemVpnRequest {
   /// Native dialer name (vpn_glue.go vpnDialers): `wireguard`, later `tailscale`.
   final String transport;
 
+  /// v2.3 split DNS (remote_modes.dart systemVpnSplit), null = none.
+  final Map<String, Object?>? split;
+
   Map<String, Object?> toArgs() => {
         'mode': mode,
         'routes': routes,
@@ -50,6 +56,7 @@ class SystemVpnRequest {
         'dns': dns ?? '',
         'mtu': mtu,
         'transport': transport,
+        if (split != null) 'split': split,
       };
 
   /// Same request? (restart only when something changed)
@@ -285,6 +292,21 @@ class HomeLink {
   final SystemVpn vpn;
   final DateTime Function() _clock;
 
+  /// v2.3 "Home + Proton": brings the Proton tunnel up before the VPN starts
+  /// (returns a plain-English error, or null) and down when it stops. Set by
+  /// the controller, which holds the Proton config.
+  Future<String?> Function()? startProton;
+  Future<void> Function()? stopProton;
+  bool _protonUp = false;
+
+  Future<void> _protonOff() async {
+    if (!_protonUp) return;
+    _protonUp = false;
+    try {
+      await stopProton?.call();
+    } on Object catch (_) {}
+  }
+
   HomeLinkState state = HomeLinkState.off;
   String mode = '';
 
@@ -347,6 +369,7 @@ class HomeLink {
         await vpn.stop();
         _runningSig = null;
       }
+      await _protonOff();
       state = HomeLinkState.off;
       mode = '';
       error = null;
@@ -390,6 +413,17 @@ class HomeLink {
       // The system VPN rides on whichever engine connected the app: the
       // built-in Tailscale engine or the WireGuard tunnel.
       final req = SystemVpnRequest.fromConfig(cfg, transport: link.builtInTailscale ? 'tailscale' : 'wireguard');
+      if (req.mode == 'dual' && !_protonUp) {
+        final err = startProton == null ? 'The Proton tunnel is not available in this build.' : await startProton!();
+        if (err != null) {
+          state = HomeLinkState.error;
+          error = err;
+          return;
+        }
+        _protonUp = true;
+      } else if (req.mode != 'dual') {
+        await _protonOff();
+      }
       if (req.signature != _runningSig) {
         state = HomeLinkState.connecting;
         try {
@@ -438,6 +472,7 @@ class HomeLink {
   /// Stops the VPN now (mode changed to app only, remote access off).
   Future<void> stop() async {
     await vpn.stop();
+    await _protonOff();
     _runningSig = null;
     state = HomeLinkState.off;
     mode = '';

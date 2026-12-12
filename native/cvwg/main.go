@@ -9,6 +9,10 @@
 //	char* cvwg_status(void);                 // tunnel.Status as JSON, {"up":false} when down
 //	void  cvwg_down(void);
 //	void  cvwg_free(char* p);
+//	char* cvwg_proton_up(const char* configJson); // second tunnel, no forwarder: {"up":true} or {"error":"..."}
+//	char* cvwg_proton_status(void);
+//	void  cvwg_proton_down(void);
+//	char* cvwg_network_changed(const char* json); // {"dns":[...]}: rebind tunnels, follow the network's DNS
 //	char* cvwg_verify_file(const char* pubKey, const char* path, const char* minisig);
 //	                                         // "" when valid, else the reason
 //
@@ -31,11 +35,13 @@ import (
 )
 
 // Version is reported to the app (and shown in its diagnostics).
-const Version = "cvwg 1.1.0"
+const Version = "cvwg 1.2.0"
 
 var (
 	mu      sync.Mutex
 	current *tunnel.Tunnel
+	// proton is the second tunnel of "Home + Proton" (v2.3).
+	proton *tunnel.Tunnel
 )
 
 func jsonCString(v any) *C.char {
@@ -87,6 +93,52 @@ func cvwg_down() {
 		current.Close()
 		current = nil
 	}
+}
+
+//export cvwg_proton_up
+func cvwg_proton_up(cfgJSON *C.char) *C.char {
+	var cfg tunnel.Config
+	if err := json.Unmarshal([]byte(C.GoString(cfgJSON)), &cfg); err != nil {
+		return jsonCString(map[string]string{"error": "bad config: " + err.Error()})
+	}
+	cfg.Target, cfg.Token = "", "" // no forwarder: only the VPN dials through it
+	mu.Lock()
+	defer mu.Unlock()
+	if proton != nil {
+		proton.Close()
+		proton = nil
+	}
+	t, err := tunnel.Start(cfg)
+	if err != nil {
+		return jsonCString(map[string]string{"error": err.Error()})
+	}
+	proton = t
+	return jsonCString(map[string]bool{"up": true})
+}
+
+//export cvwg_proton_status
+func cvwg_proton_status() *C.char {
+	mu.Lock()
+	defer mu.Unlock()
+	if proton == nil {
+		return jsonCString(tunnel.Status{Up: false})
+	}
+	return jsonCString(proton.Status())
+}
+
+//export cvwg_proton_down
+func cvwg_proton_down() {
+	mu.Lock()
+	defer mu.Unlock()
+	if proton != nil {
+		proton.Close()
+		proton = nil
+	}
+}
+
+//export cvwg_network_changed
+func cvwg_network_changed(cfgJSON *C.char) *C.char {
+	return C.CString(networkChangedJSON(C.GoString(cfgJSON)))
 }
 
 // cvwg_verify_file checks a downloaded update against the publisher's

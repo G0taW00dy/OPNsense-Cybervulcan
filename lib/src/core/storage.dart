@@ -96,6 +96,22 @@ class SecretStore {
     await _s.delete(key: _kWgPrivate);
     await _s.delete(key: _kWgPsk);
   }
+
+  // ---- v2.3 "Home + Proton": the Proton WireGuard config (wg-quick text,
+  // holds its private key). Never shown, exported or logged.
+  static const _kProtonConf = 'proton_wg_conf';
+
+  Future<String?> readProtonConf() => _s.read(key: _kProtonConf);
+
+  /// Empty or null removes it.
+  Future<void> writeProtonConf(String? text) async {
+    final t = text?.trim() ?? '';
+    if (t.isEmpty) {
+      await _s.delete(key: _kProtonConf);
+    } else {
+      await _s.write(key: _kProtonConf, value: t);
+    }
+  }
 }
 
 /// This app's WireGuard secrets (from secure storage).

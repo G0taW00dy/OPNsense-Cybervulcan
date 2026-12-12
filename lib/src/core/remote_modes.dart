@@ -18,11 +18,16 @@ import 'network_map.dart';
 const remoteModeLabels = {
   'app': 'App only',
   'home': 'Home devices only',
+  'dual': 'Home + Proton',
   'everything': 'Everything via home',
 };
 
 /// Short label for the status line ("Home devices" / "Everything").
-String homeLinkLabel(String mode) => mode == 'everything' ? 'Everything' : 'Home devices';
+String homeLinkLabel(String mode) => switch (mode) {
+      'everything' => 'Everything',
+      'dual' => 'Home + Proton',
+      _ => 'Home devices',
+    };
 
 /// Validates the "Home devices" text (IPv4 addresses or CIDRs, separated by
 /// commas or spaces). Returns a plain-English problem, or null when fine.
@@ -58,14 +63,41 @@ List<String> systemVpnRoutes(AppConfig cfg) => switch (cfg.mode) {
           ...cfg.homeDeviceCidrs,
           if (cfg.routerTunnelIp != null) '${cfg.routerTunnelIp}/32',
         ]),
-      'everything' => const ['0.0.0.0/0', '::/0'],
+      'everything' || 'dual' => const ['0.0.0.0/0', '::/0'],
       _ => const [],
     };
+
+/// v2.3: home destinations of the split modes (what goes through the home tunnel).
+List<String> homeRoutes(AppConfig cfg) => _dedupe([
+      ...cfg.homeDeviceCidrs,
+      if (cfg.routerTunnelIp != null) '${cfg.routerTunnelIp}/32',
+    ]);
+
+/// v2.3 split DNS for "Home devices only" and "Home + Proton" (Android): home
+/// names are looked up by the router through the home tunnel (IPv4 only, so a
+/// mobile carrier's made-up IPv6 address is never tried); other names by the
+/// phone's own network ("home") or Proton's DNS through the Proton tunnel
+/// ("dual"). Null = no split DNS.
+Map<String, Object?>? systemVpnSplit(AppConfig cfg) {
+  if (cfg.mode != 'home' && cfg.mode != 'dual') return null;
+  final router = cfg.routerTunnelIp;
+  if (router == null) return null;
+  return {
+    'homeSuffixes': cfg.homeDnsSuffixes,
+    'homeDns': router,
+    'upstream': cfg.mode == 'dual' ? const [protonDnsServer] : const <String>[],
+    'upstreamVia': cfg.mode == 'dual' ? 'proton' : '',
+  };
+}
+
+/// Proton's DNS server inside its WireGuard tunnels.
+const protonDnsServer = '10.2.0.1';
 
 /// Destinations the VPN core may connect to (others are refused). For
 /// `everything` IPv4 only: IPv6 is routed in but refused.
 List<String> systemVpnAllowed(AppConfig cfg) => switch (cfg.mode) {
       'everything' => const ['0.0.0.0/0'],
+      'dual' => homeRoutes(cfg),
       _ => [for (final r in systemVpnRoutes(cfg)) if (!r.contains(':')) r],
     };
 
@@ -96,7 +128,7 @@ List<String> tunnelAllowedIps(AppConfig cfg) {
   final base = cfg.wgAllowedIpList;
   if (!cfg.remoteEnabled) return base;
   return switch (cfg.mode) {
-    'home' => _dedupe([...base, ...cfg.homeDeviceCidrs]),
+    'home' || 'dual' => _dedupe([...base, ...cfg.homeDeviceCidrs]),
     'everything' => _dedupe([...base, '0.0.0.0/0']),
     _ => base,
   };
@@ -106,6 +138,8 @@ List<String> tunnelAllowedIps(AppConfig cfg) {
 List<String> remoteModeProblems(AppConfig cfg) => [
       if (cfg.mode != 'app' && !cfg.remoteEnabled) 'Turn on remote access (WireGuard) first.',
       if (cfg.mode == 'home') ?homeDevicesError(cfg.homeDevices, required: true),
+      if (cfg.mode == 'dual') ?homeDevicesError(cfg.homeDevices),
+      if (cfg.mode == 'dual' && cfg.protonConfName.trim().isEmpty) 'Add your Proton WireGuard config (Remote access > Home + Proton).',
       if (cfg.mode != 'app' && cfg.routerTunnelIp == null) 'Set the router\'s LAN IP.',
     ];
 

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 
@@ -31,7 +32,52 @@ import (
 type vpnStartConfig struct {
 	vpn.Config
 	Transport string `json:"transport,omitempty"` // "wireguard" (default)
-	Mode      string `json:"mode,omitempty"`      // "home" | "everything" (label only)
+	Mode      string `json:"mode,omitempty"`      // "home" | "everything" | "dual"
+	// Split DNS (v2.3, "home" and "dual"): see vpn.SplitDNS.
+	Split *splitConfig `json:"split,omitempty"`
+}
+
+// splitConfig is the JSON form of vpn.SplitDNS.
+type splitConfig struct {
+	HomeSuffixes []string `json:"homeSuffixes"`
+	HomeDNS      string   `json:"homeDns"`  // "ip" or "ip:port" (through the home tunnel)
+	Upstream     []string `json:"upstream"` // other names; empty = the phone's network DNS (networkChanged)
+	// UpstreamVia "proton" (through the Proton tunnel) or "" (the normal network).
+	UpstreamVia string `json:"upstreamVia,omitempty"`
+}
+
+func parseAddrPort53(s string) (netip.AddrPort, error) {
+	s = strings.TrimSpace(s)
+	if ap, err := netip.ParseAddrPort(s); err == nil {
+		return ap, nil
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.AddrPort{}, fmt.Errorf("DNS server %q is not an IP address", s)
+	}
+	return netip.AddrPortFrom(a, 53), nil
+}
+
+func (c *splitConfig) toSplit() (*vpn.SplitDNS, error) {
+	sd := &vpn.SplitDNS{HomeSuffixes: c.HomeSuffixes}
+	if strings.TrimSpace(c.HomeDNS) != "" {
+		ap, err := parseAddrPort53(c.HomeDNS)
+		if err != nil {
+			return nil, err
+		}
+		sd.Home = ap
+	}
+	for _, u := range c.Upstream {
+		ap, err := parseAddrPort53(u)
+		if err != nil {
+			return nil, err
+		}
+		sd.Upstream = append(sd.Upstream, ap)
+	}
+	if c.UpstreamVia == "proton" {
+		sd.UpstreamDialer = protonDialer
+	}
+	return sd, nil
 }
 
 // vpnStatus is what cvvpn_status returns.
@@ -42,6 +88,8 @@ type vpnStatus struct {
 	// TransportUp: the remote-access transport is connected right now
 	// (for WireGuard: a tunnel exists; it says nothing about a handshake).
 	TransportUp bool `json:"transportUp"`
+	// ProtonUp: "Home + Proton" only - the Proton tunnel exists (v2.3).
+	ProtonUp bool `json:"protonUp,omitempty"`
 	vpn.Stats
 	Error string `json:"error,omitempty"`
 }
@@ -67,6 +115,20 @@ var wireguardDialer = vpn.DialerFunc(func(ctx context.Context, network, address 
 	}
 	return t.DialContext(ctx, network, address)
 })
+
+// protonDialer dials through the Proton tunnel (cvwg_proton_up), whichever
+// one is current at dial time ("Home + Proton", v2.3).
+var protonDialer = vpn.DialerFunc(func(ctx context.Context, network, address string) (net.Conn, error) {
+	mu.Lock()
+	t := proton
+	mu.Unlock()
+	if t == nil {
+		return nil, errNoProton
+	}
+	return t.DialContext(ctx, network, address)
+})
+
+var errNoProton = errors.New("the Proton tunnel is not connected")
 
 // vpnDialers maps a transport name to its dialer factory.
 var vpnDialers = map[string]func() (vpn.Dialer, error){
@@ -115,6 +177,16 @@ func vpnStart(dev tun.Device, cfgJSON string) string {
 	if err != nil {
 		return fail(err)
 	}
+	if cfg.Split != nil {
+		sd, err := cfg.Split.toSplit()
+		if err != nil {
+			return fail(err)
+		}
+		opts.Split = sd
+	}
+	if strings.EqualFold(cfg.Mode, "dual") {
+		opts.Other = protonDialer
+	}
 
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
@@ -140,6 +212,11 @@ func vpnStatusJSON() string {
 	if f, ok := vpnTransportUp[vpnTransport]; ok {
 		st.TransportUp = f()
 	}
+	if strings.EqualFold(vpnMode, "dual") {
+		mu.Lock()
+		st.ProtonUp = proton != nil
+		mu.Unlock()
+	}
 	if vpnSession == nil {
 		return jsonString(st)
 	}
@@ -159,6 +236,38 @@ func vpnStatusJSON() string {
 	st.Up = true
 	st.Stats = vpnSession.Stats()
 	return jsonString(st)
+}
+
+// networkChangedJSON is called when the phone's network changes
+// ({"dns":["ip",...]} = the new network's DNS servers): every tunnel
+// re-opens its sockets on the new network, and the split-DNS upstream
+// follows the new network's DNS (v2.3).
+func networkChangedJSON(cfgJSON string) string {
+	var c struct {
+		DNS []string `json:"dns"`
+	}
+	_ = json.Unmarshal([]byte(cfgJSON), &c)
+	mu.Lock()
+	home, prot := current, proton
+	mu.Unlock()
+	if home != nil {
+		home.Rebind()
+	}
+	if prot != nil {
+		prot.Rebind()
+	}
+	var ups []netip.AddrPort
+	for _, d := range c.DNS {
+		if ap, err := parseAddrPort53(d); err == nil {
+			ups = append(ups, ap)
+		}
+	}
+	vpnMu.Lock()
+	if vpnSession != nil && len(ups) > 0 {
+		vpnSession.SetUpstreamDNSIfDirect(ups)
+	}
+	vpnMu.Unlock()
+	return jsonString(map[string]bool{"ok": true})
 }
 
 // vpnStop ends the session and closes its device.

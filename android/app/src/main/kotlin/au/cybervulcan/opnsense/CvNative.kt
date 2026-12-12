@@ -24,4 +24,7 @@ object CvNative {
     external fun vpnStatus(): String
 
     external fun vpnStop()
+
+    /** v2.3: the phone's network changed ({"dns":[...]}): rebind the tunnels, follow its DNS. */
+    external fun networkChanged(json: String): String
 }

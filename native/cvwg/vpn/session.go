@@ -52,8 +52,10 @@ type Session struct {
 	lastErr string
 	flows   map[net.Conn]struct{}
 	closed  bool
-	wg      sync.WaitGroup // inbound + outbound pumps
-	flowWG  sync.WaitGroup // running flows (Add only under mu while !closed)
+	// upstream overrides Split.Upstream (SetUpstreamDNS).
+	upstream []netip.AddrPort
+	wg       sync.WaitGroup // inbound + outbound pumps
+	flowWG   sync.WaitGroup // running flows (Add only under mu while !closed)
 }
 
 // Start runs a netstack on dev and forwards every TCP and UDP flow to d.
@@ -238,10 +240,10 @@ func (s *Session) untrack(app, far net.Conn) {
 	s.flowWG.Done()
 }
 
-func (s *Session) dial(network string, dst netip.AddrPort) (net.Conn, error) {
+func (s *Session) dial(d Dialer, network string, dst netip.AddrPort) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(s.ctx, s.opts.DialTimeout)
 	defer cancel()
-	c, err := s.d.DialContext(ctx, network, dst.String())
+	c, err := d.DialContext(ctx, network, dst.String())
 	if err != nil {
 		s.c.dialErrors.Add(1)
 		s.setErr(fmt.Errorf("%s %s: %v", network, dst, err))
@@ -254,12 +256,27 @@ func (s *Session) dial(network string, dst netip.AddrPort) (net.Conn, error) {
 func (s *Session) handleTCP(r *tcp.ForwarderRequest) {
 	id := r.ID()
 	dst := addrPort(id.LocalAddress, id.LocalPort)
-	if !s.opts.allowed(dst.Addr()) {
+	d := s.dialerFor(dst.Addr())
+	target := s.opts.target(dst)
+	if sd := s.opts.Split; sd != nil && dst.Port() == 53 {
+		// DNS over TCP (truncated answers): the first upstream server.
+		d, target = sd.UpstreamDialer, netip.AddrPort{}
+		if ups := s.upstreams(sd); len(ups) > 0 {
+			target = ups[0]
+		}
+		if d == nil {
+			d = &net.Dialer{}
+		}
+		if !target.IsValid() {
+			d = nil
+		}
+	}
+	if d == nil {
 		s.c.blocked.Add(1)
 		r.Complete(true) // RST
 		return
 	}
-	far, err := s.dial("tcp", s.opts.target(dst))
+	far, err := s.dial(d, "tcp", target)
 	if err != nil {
 		r.Complete(true)
 		return
@@ -283,7 +300,12 @@ func (s *Session) handleTCP(r *tcp.ForwarderRequest) {
 func (s *Session) handleUDP(r *udp.ForwarderRequest) bool {
 	id := r.ID()
 	dst := addrPort(id.LocalAddress, id.LocalPort)
-	if !s.opts.allowed(dst.Addr()) && !(s.opts.DNS.IsValid() && dst.Port() == 53) {
+	split := s.opts.Split != nil && dst.Port() == 53
+	d := s.dialerFor(dst.Addr())
+	if s.opts.DNS.IsValid() && dst.Port() == 53 {
+		d = s.d // the DNS redirect goes through the home dialer
+	}
+	if d == nil && !split {
 		s.c.blocked.Add(1)
 		return true // dropped
 	}
@@ -298,7 +320,11 @@ func (s *Session) handleUDP(r *udp.ForwarderRequest) bool {
 		idle = dnsIdle
 	}
 	go func() {
-		far, err := s.dial("udp", s.opts.target(dst))
+		if split {
+			s.runFlow(app, newSplitDNSConn(s, s.opts.Split), idle, false, &s.c.udpActive, &s.c.udpTotal)
+			return
+		}
+		far, err := s.dial(d, "udp", s.opts.target(dst))
 		if err != nil {
 			_ = app.Close()
 			return

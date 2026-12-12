@@ -73,6 +73,13 @@ type Options struct {
 	// UDPIdleTimeout ends a UDP flow (and its upstream socket) after this
 	// long without packets. Default 60 s (DNS flows: 10 s).
 	UDPIdleTimeout time.Duration
+
+	// Other, when set, carries destinations outside Allowed (IPv4 only)
+	// instead of refusing them: the Proton tunnel of "Home + Proton" (v2.3).
+	Other Dialer
+
+	// Split, when set, answers every DNS query in-process (split.go).
+	Split *SplitDNS
 }
 
 func (o Options) withDefaults() Options {
