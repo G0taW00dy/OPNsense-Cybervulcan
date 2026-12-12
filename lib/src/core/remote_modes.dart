@@ -59,19 +59,29 @@ List<String> _dedupe(Iterable<String> xs) {
 /// home -> the home devices + the router (/32); everything -> default
 /// routes for IPv4 and IPv6 (IPv6 is then dropped inside, so it can't leak).
 List<String> systemVpnRoutes(AppConfig cfg) => switch (cfg.mode) {
-      'home' => _dedupe([
-          ...cfg.homeDeviceCidrs,
-          if (cfg.routerTunnelIp != null) '${cfg.routerTunnelIp}/32',
-        ]),
+      'home' => homeRoutes(cfg),
       'everything' || 'dual' => const ['0.0.0.0/0', '::/0'],
       _ => const [],
     };
 
 /// v2.3: home destinations of the split modes (what goes through the home tunnel).
+/// v2.3.1: one home list - the home devices plus the tunnel's own Allowed IPs
+/// (single home addresses/ranges only; a default route there is ignored), so
+/// an address in either list goes through the home tunnel.
 List<String> homeRoutes(AppConfig cfg) => _dedupe([
       ...cfg.homeDeviceCidrs,
+      ...allowedHomeCidrs(cfg),
       if (cfg.routerTunnelIp != null) '${cfg.routerTunnelIp}/32',
     ]);
+
+/// IPv4 entries of the tunnel's Allowed IPs that are home addresses (not a
+/// default route), as canonical CIDRs.
+List<String> allowedHomeCidrs(AppConfig cfg) => [
+      for (final a in cfg.wgAllowedIpList)
+        if (!a.contains(':'))
+          if (canonicalCidr(a.contains('/') ? a : '$a/32') case final c?)
+            if (!c.endsWith('/0')) c,
+    ];
 
 /// v2.3 split DNS for "Home devices only" and "Home + Proton" (Android): home
 /// names are looked up by the router through the home tunnel (IPv4 only, so a

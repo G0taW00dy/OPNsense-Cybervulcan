@@ -283,6 +283,16 @@ class _HeaderCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(headline(snapshot, controller.config),
               style: t.bodyLarge?.copyWith(color: OpnColors.textSoft)),
+          // v2.3.1: in Home + Proton this phone's internet leaves through its
+          // own Proton server, not the house's exit shown above.
+          if (controller.config.mode == 'dual' &&
+              controller.config.protonConfName.isNotEmpty &&
+              controller.homeLink.state == HomeLinkState.connected)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('This phone: Proton ${controller.config.protonConfName} (house above)',
+                  style: t.bodyMedium?.copyWith(color: OpnColors.glassCyan)),
+            ),
           if (snapshot.failoverActive && !(snapshot.bypassActive ?? false))
             const Padding(
               padding: EdgeInsets.only(top: 12),
@@ -546,6 +556,15 @@ String _deviceNoun() => Platform.isAndroid ? 'phone' : 'PC';
 
 class _KillSwitchCard extends StatelessWidget {
   const _KillSwitchCard({required this.snapshot});
+
+  static String _killSwitchLine(String? detail) {
+    final d = (detail ?? '').trim();
+    final blocked = RegExp(r'(\d+)\s+packets? blocked').firstMatch(d)?.group(1);
+    if (blocked != null) {
+      return 'VPN devices can\'t reach the internet if the tunnels drop - $blocked packet${blocked == '1' ? '' : 's'} blocked so far.';
+    }
+    return d.replaceFirst(RegExp(r'^KILL SWITCH:\s*', caseSensitive: false), '');
+  }
   final HouseSnapshot snapshot;
 
   @override
@@ -564,7 +583,8 @@ class _KillSwitchCard extends StatelessWidget {
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: Icon(icon, color: color, size: 32),
         title: Text('Kill switch: $label', style: t.titleMedium),
-        subtitle: Text(k.detail ?? ''),
+        // v2.3.1: plain words, not the router's rule name ("KILL SWITCH: ...").
+        subtitle: Text(_killSwitchLine(k.detail)),
       ),
     );
   }

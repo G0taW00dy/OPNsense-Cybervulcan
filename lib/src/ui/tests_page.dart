@@ -186,7 +186,26 @@ class _TestsPageState extends State<TestsPage> {
     if (mounted) setState(() => _lastRun = run.at);
   }
 
+  /// v2.3.1: in Home + Proton / Everything this app is left out of its own
+  /// phone VPN, so outside checks would only see the bare mobile network.
+  bool get _appOutsideVpn =>
+      Platform.isAndroid &&
+      (c.config.mode == 'dual' || c.config.mode == 'everything') &&
+      c.homeLink.state == HomeLinkState.connected;
+
   Future<void> _runOne(SecurityTest t, [TestEnv? env]) async {
+    if (t.external && t.id != 'bufferbloat' && _appOutsideVpn) {
+      setState(() => _results[t.id] = SecurityTestResult(
+            id: t.id,
+            title: t.title,
+            group: t.group,
+            status: TestStatus.skip,
+            external: true,
+            summary: 'Can\'t judge from the app in this mode (the app goes around its own VPN) - '
+                'check ipleak.net in your browser.',
+          ));
+      return;
+    }
     final e = env ?? await _env();
     if (mounted) setState(() => _running.add(t.id));
     final r = await runSecurityTest(t, e);

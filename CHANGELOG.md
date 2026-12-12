@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.1 (pre-release)
+Simpler settings and fixes from the first Home + Proton tests.
+- Settings: long sections are split into fold-out parts (closed by default, one-line summary): Tunnels, Key expiry, Server switcher, Connection, What it carries. The Shaper moved to its own section, "Speed & lag control". Fields no longer sit side by side, so names aren't cut off.
+- What it carries: a list with one line per mode instead of four squeezed buttons. Shorter VPN-slot note with a button to Android's VPN settings.
+- One home list: addresses in the tunnel's Allowed IPs are now also routed through the home tunnel in Home devices and Home + Proton (a device in only one of the two lists used to fail).
+- Proton config: scan its QR code; once saved it shows as one line with Replace / Remove.
+- Remote access: the router key, tunnel address, Allowed IPs, keepalive and pre-shared key are folded under "Advanced tunnel settings" (Scan QR / Import fills them).
+- Status: in Home + Proton the header also shows this phone's own Proton server; the kill switch card uses plain words.
+- Tests: in Home + Proton / Everything the outside checks say they can't judge (the app goes around its own VPN) instead of showing the bare mobile network as a pass.
+- Short "Saved" messages hide themselves after a few seconds.
+
 ## 2.3.0 (pre-release)
 Remote access on the phone, away from home.
 - New mode "Home + Proton" (Android): home devices go through the home tunnel, everything else straight from the phone through your own Proton (or other provider's) WireGuard config - full mobile speed and Proton at the same time, in Android's one VPN slot. Paste the provider's WireGuard file under Remote access; it is kept in secure storage only. Home names are looked up by the router, all other names by Proton's DNS; IPv6 is blocked so nothing leaks around Proton.

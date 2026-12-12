@@ -123,7 +123,15 @@ void main() {
     test('router given as a name uses the router LAN IP', () {
       final c = cfgFor('home', devices: '10.10.10.5')
           .copyWith(baseUrl: 'https://router.example.com', routerLanIp: '10.10.10.1');
-      expect(systemVpnRoutes(c), ['10.10.10.5/32', '10.10.10.1/32']);
+      // v2.3.1: the tunnel's Allowed IPs (here the old 10.10.10.254/32) are routed home too.
+      expect(systemVpnRoutes(c), ['10.10.10.5/32', '10.10.10.254/32', '10.10.10.1/32']);
+    });
+
+    test('v2.3.1 one home list: Allowed IPs are routed home, default routes ignored', () {
+      final c = cfgFor('dual', devices: '10.10.10.5')
+          .copyWith(wgAllowedIps: '10.10.10.254/32, 10.10.50.248, 0.0.0.0/0, fd00::/64');
+      expect(allowedHomeCidrs(c), ['10.10.10.254/32', '10.10.50.248/32']);
+      expect(systemVpnAllowed(c), ['10.10.10.5/32', '10.10.10.254/32', '10.10.50.248/32']);
     });
 
     test('tunnel AllowedIPs follow the mode', () {

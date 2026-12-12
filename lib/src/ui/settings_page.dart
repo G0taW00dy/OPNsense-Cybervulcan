@@ -27,6 +27,7 @@ import 'router_networks_hint.dart';
 import 'remote_access.dart';
 import 'remote_engine_settings.dart';
 import 'servers_page.dart' show knownCities;
+import '../core/remote_modes.dart' show remoteModeLabels;
 import 'remote_modes_editor.dart';
 import 'shaper_panel.dart';
 import 'theme.dart';
@@ -721,49 +722,45 @@ class _SettingsPageState extends State<SettingsPage> {
         summary: '${_cfg.mainLabel} main, ${_cfg.backupLabel} backup'
             '${_cfg.serverSwitcherEnabled ? ' - server switcher on' : ''}',
         children: [
-          _field('vpnName', 'VPN provider name',
-              help: 'Only used in texts, e.g. "back on Proton".', validator: _required),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: DropdownButtonFormField<String>(
-              initialValue: _cfg.providerId,
-              decoration: const InputDecoration(
-                labelText: 'Provider profile',
-                suffixIcon: HelpButton(
-                    title: 'Provider profile',
-                    text: 'Tells the server switcher where servers come from.\n\n'
-                        'Proton VPN: add servers by scanning the QR code (phone) or pasting the [Peer] part of a '
-                        'config from account.protonvpn.com - Proton closed its public server list in 2025.\n\n'
-                        'Mullvad: the app downloads Mullvad\'s public server list.\n\n'
-                        'Other: any WireGuard provider - add servers from its config files. The router keeps its '
-                        'own key, so the provider must accept one key on all its servers (most do); the app checks '
-                        'for a real handshake and puts the old server back if not.\n\n'
-                        'Everything else in the app (tunnels, failover, kill switch, bypass, tests) works with any '
-                        'WireGuard provider.'),
+          SubSection(title: 'Tunnels', summary: '${_cfg.vpnName}: ${_cfg.mainLabel} main, ${_cfg.backupLabel} backup', children: [
+            _field('vpnName', 'VPN provider name',
+                help: 'Only used in texts, e.g. "back on Proton".', validator: _required),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: DropdownButtonFormField<String>(
+                initialValue: _cfg.providerId,
+                decoration: const InputDecoration(
+                  labelText: 'Provider profile',
+                  suffixIcon: HelpButton(
+                      title: 'Provider profile',
+                      text: 'Tells the server switcher where servers come from.\n\n'
+                          'Proton VPN: add servers by scanning the QR code (phone) or pasting the [Peer] part of a '
+                          'config from account.protonvpn.com - Proton closed its public server list in 2025.\n\n'
+                          'Mullvad: the app downloads Mullvad\'s public server list.\n\n'
+                          'Other: any WireGuard provider - add servers from its config files. The router keeps its '
+                          'own key, so the provider must accept one key on all its servers (most do); the app checks '
+                          'for a real handshake and puts the old server back if not.\n\n'
+                          'Everything else in the app (tunnels, failover, kill switch, bypass, tests) works with any '
+                          'WireGuard provider.'),
+                ),
+                items: [
+                  for (final p in ProviderProfile.all) DropdownMenuItem(value: p.id, child: Text(p.name)),
+                ],
+                onChanged: (v) => _set(_cfg.copyWith(vpnProvider: v)),
               ),
-              items: [
-                for (final p in ProviderProfile.all) DropdownMenuItem(value: p.id, child: Text(p.name)),
-              ],
-              onChanged: (v) => _set(_cfg.copyWith(vpnProvider: v)),
             ),
-          ),
-          Row(children: [
-            Expanded(
-                child: _field('mainGateway', 'Main gateway',
-                    help: 'Gateway name on the router (System > Gateways), e.g. WG_MAIN_GW.', validator: _required)),
-            const SizedBox(width: 12),
-            Expanded(child: _field('mainLabel', 'Shown as', help: 'Friendly name, e.g. the server\'s city.', validator: _required)),
+            // v2.3.1: one field per line - side by side cut the names off on a phone.
+            _field('mainGateway', 'Main gateway',
+                help: 'Gateway name on the router (System > Gateways), e.g. WG_MAIN_GW.', validator: _required),
+            _field('mainLabel', 'Main shown as', help: 'Friendly name, e.g. the server\'s city.', validator: _required),
+            _field('backupGateway', 'Backup gateway',
+                help: 'The failover gateway, e.g. WG_BACKUP_GW.', validator: _required),
+            _field('backupLabel', 'Backup shown as', help: 'e.g. the backup server\'s city.', validator: _required),
           ]),
-          Row(children: [
-            Expanded(
-                child: _field('backupGateway', 'Backup gateway',
-                    help: 'The failover gateway, e.g. WG_BACKUP_GW.', validator: _required)),
-            const SizedBox(width: 12),
-            Expanded(child: _field('backupLabel', 'Shown as', help: 'e.g. the backup server\'s city.', validator: _required)),
-          ]),
-          SubSection(title: 'Tunnel key expiry', children: [
-            Row(children: [
-              Expanded(
+          SubSection(title: 'Tunnel key expiry', summary: _cfg.mainKeyExpiry.isEmpty ? 'Not set' : 'Main ${_cfg.mainKeyExpiry}', children: [
+            Column(children: [
+              SizedBox(
+                  width: double.infinity,
                   child: _field('mainKeyExpiry', 'Main key expires',
                       hint: 'yyyy-mm-dd',
                       validator: _dateOrEmpty,
@@ -771,12 +768,16 @@ class _SettingsPageState extends State<SettingsPage> {
                           'name under Downloads > WireGuard configuration). When it passes, that tunnel stops - and '
                           'if both stop, the kill switch blocks the VPN network. The app warns 30, 7 and 1 day(s) '
                           'before. Empty = no warning.')),
-              const SizedBox(width: 12),
-              Expanded(
+              SizedBox(
+                  width: double.infinity,
                   child: _field('backupKeyExpiry', 'Backup key expires',
                       hint: 'yyyy-mm-dd', validator: _dateOrEmpty, help: 'Same for the backup tunnel\'s config.')),
             ]),
           ]),
+          SubSection(
+              title: 'Server switcher',
+              summary: _cfg.serverSwitcherEnabled ? 'On' : 'Off',
+              children: [
           _switch('Server switcher', _cfg.serverSwitcherEnabled, (v) => _set(_cfg.copyWith(serverSwitcherEnabled: v)),
               subtitle: 'Change the exit city from the app, or let it find the fastest server.',
               help: 'Adds a "VPN servers" card to Status. It changes which provider server each tunnel '
@@ -785,14 +786,15 @@ class _SettingsPageState extends State<SettingsPage> {
                   'only (not on keys you give to others). Note: that privilege can also read the WireGuard keys, so keep the '
                   'app lock on.'),
           if (_cfg.serverSwitcherEnabled) ...[
-            Row(children: [
-              Expanded(
+            Column(children: [
+              SizedBox(
+                  width: double.infinity,
                   child: _field('mainWgInstance', 'Main instance',
                       help: 'WireGuard instance behind the main gateway (VPN > WireGuard > Instances), '
                           'e.g. VPN_Main.',
                       validator: _required)),
-              const SizedBox(width: 12),
-              Expanded(
+              SizedBox(
+                  width: double.infinity,
                   child: _field('backupWgInstance', 'Backup instance',
                       help: 'Instance behind the backup gateway, e.g. VPN_Backup. "Find best" tests '
                           'candidates on this one, so the house never loses its main tunnel while testing.',
@@ -854,8 +856,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 help: 'Tests a few servers on the backup tunnel, then moves the fastest to main if it is '
                     'clearly better (at least 10 %). Takes about 5 minutes. You get a notification with the result.'),
           ],
-          SubSection(title: 'Shaper (lag control)', children: [ShaperPanel(controller: c)]),
+          ]),
         ],
+      ),
+
+      // 2b ---------------------------------------------- v2.3.1 speed & lag
+      SettingsSection(
+        icon: Icons.speed,
+        title: 'Speed & lag control',
+        summary: 'Shaper limits and presets',
+        children: [ShaperPanel(controller: c)],
       ),
 
       // 3 ------------------------------------------------- bypass & device
@@ -984,6 +994,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
           if (remoteSteps(_cfg).contains(RemoteStep.wireguard))
+            SubSection(title: 'Connection', summary: 'Key, home address, tunnel settings', children: [
             RemoteAccessEditor(
               key: ValueKey('remote-$_remoteGen'),
               controller: c,
@@ -991,9 +1002,12 @@ class _SettingsPageState extends State<SettingsPage> {
               showToggle: false,
               onChanged: _set,
             ),
+            ]),
           // v2.1: what remote access carries (app only / home devices / everything).
           if (_cfg.remoteEnabled)
+            SubSection(title: 'What it carries', summary: remoteModeLabels[_cfg.mode] ?? _cfg.mode, initiallyExpanded: true, children: [
             RemoteModesEditor(key: ValueKey('modes-$_remoteGen'), controller: c, config: _cfg, onChanged: _set),
+            ]),
         ],
       ),
 
@@ -1348,27 +1362,64 @@ class SettingsSection extends StatelessWidget {
 }
 
 /// A titled block inside a section.
-class SubSection extends StatelessWidget {
-  const SubSection({super.key, required this.title, required this.children});
+/// v2.3.1: a fold-out part of a settings section - closed by default (one
+/// line, plus [summary]), so long sections stay short. Children stay built
+/// while closed (validation and text controllers keep working).
+class SubSection extends StatefulWidget {
+  const SubSection({super.key, required this.title, required this.children, this.summary, this.initiallyExpanded = false});
   final String title;
+  final String? summary;
+  final bool initiallyExpanded;
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(top: 4, bottom: 12),
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-        decoration: BoxDecoration(
-          border: Border.all(color: OpnColors.border),
+  State<SubSection> createState() => _SubSectionState();
+}
+
+class _SubSectionState extends State<SubSection> {
+  late bool _open = widget.initiallyExpanded;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 4, bottom: 12),
+      decoration: BoxDecoration(
+        border: Border.all(color: OpnColors.border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        InkWell(
           borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(widget.title.toUpperCase(),
+                      style: t.labelSmall?.copyWith(color: OpnColors.muted, letterSpacing: 1.1)),
+                  if (widget.summary != null && !_open) ...[
+                    const SizedBox(height: 2),
+                    Text(widget.summary!, style: t.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                ]),
+              ),
+              Icon(_open ? Icons.expand_less : Icons.expand_more, color: OpnColors.muted),
+            ]),
+          ),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title.toUpperCase(),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: OpnColors.muted, letterSpacing: 1.1)),
-          const SizedBox(height: 10),
-          ...children,
-        ]),
-      );
+        Offstage(
+          offstage: !_open,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: widget.children),
+          ),
+        ),
+      ]),
+    );
+  }
 }
 
 /// The "?" next to a field: opens a short plain-language explanation.
@@ -1475,11 +1526,39 @@ String? summariseReport(String message) {
 
 class _SaveBarState extends State<_SaveBar> {
   bool _open = false;
+  Timer? _hide;
+
+  /// v2.3.1: a short success line ("Saved. Connected to the router.") hides
+  /// itself after a few seconds instead of covering the page.
+  void _autoHide() {
+    _hide?.cancel();
+    final m = widget.message;
+    if (m != null && !widget.error && !m.contains('\n') && m.length < 120) {
+      _hide = Timer(const Duration(seconds: 4), () {
+        if (mounted && widget.message == m) widget.onDismiss();
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _autoHide();
+  }
+
+  @override
+  void dispose() {
+    _hide?.cancel();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(_SaveBar old) {
     super.didUpdateWidget(old);
-    if (old.message != widget.message) _open = false;
+    if (old.message != widget.message) {
+      _open = false;
+      _autoHide();
+    }
   }
 
   @override
@@ -1523,8 +1602,10 @@ class _SaveBarState extends State<_SaveBar> {
                               ]),
                             )
                           : SingleChildScrollView(
-                              child: SelectableText(message,
-                                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                              child: message.contains('\n')
+                                  ? SelectableText(message,
+                                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12))
+                                  : Padding(padding: const EdgeInsets.only(top: 6), child: Text(message)),
                             ),
                     ),
                     if (summary != null)

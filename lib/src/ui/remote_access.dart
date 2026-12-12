@@ -317,9 +317,8 @@ class _RemoteAccessEditorState extends State<RemoteAccessEditor> {
     final available = c.link.tunnel.isAvailable;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(
-        'Control the router when you are away from home, through a WireGuard tunnel that only '
-        'this app uses. It does not take the system VPN slot, so a VPN app (e.g. Proton) can '
-        'stay on. At home the app talks to the router directly.',
+        'Reach the router (and, with the modes below, your home devices) when you are away, through '
+        'a WireGuard tunnel. At home the app talks to the router directly.',
         style: t.bodySmall,
       ),
       if (!available)
@@ -390,35 +389,46 @@ class _RemoteAccessEditorState extends State<RemoteAccessEditor> {
           }),
         ),
       ]),
-      _field('server', 'Router public key',
-          help: 'From the router admin (VPN > WireGuard > Instances, the road-warrior instance).',
-          validator: (v) => (v == null || v.trim().isEmpty || isWireGuardKey(v)) ? null : 'Not a WireGuard key'),
-      _field('address', 'This device\'s tunnel address',
-          help: 'Assigned by the router admin, e.g. 10.10.99.2/32.',
-          validator: (v) =>
-              (v == null || v.trim().isEmpty || Ipv4Subnet.tryParse(v) != null) ? null : 'e.g. 10.10.99.2/32'),
-      _field('allowed', 'Allowed IPs', help: 'Normally just the router\'s LAN IP, e.g. 192.168.1.1/32'),
-      _field('keepalive', 'Keepalive (seconds)', number: true, validator: (v) {
-        final n = int.tryParse(v ?? '');
-        return n != null && n >= 0 && n <= 65535 ? null : '0-65535';
-      }),
-      Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _psk,
-            obscureText: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              labelText: 'Pre-shared key (optional)',
-              helperText: c.hasPresharedKey ? 'Stored securely. Enter a new one to replace it.' : null,
+      // v2.3.1: filled in by Scan QR / Import - folded away so the page stays short.
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: EdgeInsets.zero,
+        maintainState: true,
+        title: Text('Advanced tunnel settings', style: t.titleSmall),
+        subtitle: Text('Router key, tunnel address, Allowed IPs, keepalive, pre-shared key', style: t.bodySmall),
+        children: [
+          _field('server', 'Router public key',
+              help: 'From the router admin (VPN > WireGuard > Instances, the road-warrior instance).',
+              validator: (v) => (v == null || v.trim().isEmpty || isWireGuardKey(v)) ? null : 'Not a WireGuard key'),
+          _field('address', 'This device\'s tunnel address',
+              help: 'Assigned by the router admin, e.g. 10.10.99.2/32.',
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty || Ipv4Subnet.tryParse(v) != null) ? null : 'e.g. 10.10.99.2/32'),
+          _field('allowed', 'Allowed IPs', help: 'Home addresses this device may reach through the tunnel, e.g. 10.10.10.254/32. '
+              'With Home devices / Home + Proton they are also routed home automatically.'),
+          _field('keepalive', 'Keepalive (seconds)', number: true, validator: (v) {
+            final n = int.tryParse(v ?? '');
+            return n != null && n >= 0 && n <= 65535 ? null : '0-65535';
+          }),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _psk,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: 'Pre-shared key (optional)',
+                  helperText: c.hasPresharedKey ? 'Stored securely. Enter a new one to replace it.' : null,
+                ),
+              ),
             ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        TextButton(onPressed: _savePsk, child: const Text('Store')),
-        if (c.hasPresharedKey) TextButton(onPressed: () => _savePsk(remove: true), child: const Text('Remove')),
-      ]),
+            const SizedBox(width: 8),
+            TextButton(onPressed: _savePsk, child: const Text('Store')),
+            if (c.hasPresharedKey) TextButton(onPressed: () => _savePsk(remove: true), child: const Text('Remove')),
+          ]),
+        ],
+      ),
       const SizedBox(height: 12),
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton.icon(

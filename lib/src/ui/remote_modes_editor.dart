@@ -7,6 +7,7 @@ import '../core/config.dart';
 import '../core/controller.dart';
 import '../core/remote_modes.dart';
 import '../platform/vpn_modes.dart';
+import 'qr_scan_page.dart';
 import 'settings_page.dart' show HelpButton, InfoLine, WarningLine;
 
 const _modesHelp = 'App only (default): only Cybervulcan talks to the router. Nothing else on this device changes '
@@ -14,14 +15,23 @@ const _modesHelp = 'App only (default): only Cybervulcan talks to the router. No
     'Home devices only: away from home, the addresses you list (for example the NAS: Synology Drive, Photos, '
     'file sharing) are reachable as if you were at home. Everything else goes the normal way.\n\n'
     'Everything via home: away from home, all traffic of this device goes to the house and leaves through the '
-    'house\'s VPN tunnels (and its kill switch), DNS included. IPv6 is blocked so it can\'t leak around the house.\n\n'
+    'house\'s VPN tunnels (and its kill switch), DNS included. IPv6 is blocked so it can\'t leak around the house. '
+    'The router must allow this device\'s tunnel address out through the house VPN gateway - see the guide.\n\n'
     'Home + Proton (Android): the home devices go through the home tunnel, everything else straight from the phone '
     'through your own Proton WireGuard config - full mobile speed and Proton at the same time, in one VPN slot. '
     'Home names are looked up by the router, all other names by Proton\'s DNS. IPv6 is blocked.\n\n'
     'Both VPN modes switch on by themselves when you are away and remote access is connected, and off again when '
     'you are home. They use the device\'s one VPN slot.';
 
-const _shortModeLabels = {'app': 'App only', 'home': 'Home', 'dual': 'Home + Proton', 'everything': 'Everything'};
+const _shortModeLabels = {'app': 'App only', 'home': 'Home', 'dual': 'Proton', 'everything': 'Everything'};
+
+/// v2.3.1: one-line descriptions for the mode list in Settings.
+const _modeLines = {
+  'app': 'Just this app reaches the router',
+  'home': 'Home devices through home, internet direct',
+  'dual': 'Home devices through home, internet through Proton',
+  'everything': 'All traffic through home and the house VPN',
+};
 
 const _protonHelp = 'A WireGuard config from your VPN provider, e.g. Proton: account.protonvpn.com > Downloads > '
     'WireGuard configuration (platform Android or Router, pick a server, NetShield as you like). Paste the whole '
@@ -46,10 +56,8 @@ const _devicesHelp = 'IPv4 addresses or subnets at home that this device should 
     'while connected, those addresses would go home instead of to the local network.';
 
 String _slotWarning(String vpnName) => Platform.isAndroid
-    ? 'Uses the phone\'s VPN slot: Android runs one VPN app at a time, so ${vpnName.isEmpty ? 'your VPN app' : 'the $vpnName app'} '
-        'must be off while this is connected (it turns off by itself when this starts). To keep apps from '
-        'going around the VPN, use Android Settings > Network > VPN > Cybervulcan > "Always-on VPN" and '
-        '"Block connections without VPN".'
+    ? 'Uses the phone\'s VPN slot (${vpnName.isEmpty ? 'a VPN app' : 'the $vpnName app'} turns off). '
+        'For a kill switch, turn on Always-on VPN and Block connections without VPN.'
     : Platform.isWindows
         // v2.1 Windows home link (vpn_modes_windows.dart).
         ? 'Each time this switches on, Windows asks for admin rights (UAC prompt) to add the "Cybervulcan" '
@@ -78,6 +86,7 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
   final TextEditingController _proton = TextEditingController();
   String? _protonMsg;
   bool _protonBusy = false;
+  bool _protonReplace = false; // v2.3.1: paste box only opens on Replace
   bool? _permission; // null = not asked in this screen
   bool _silentRefusal = false; // v2.1.22: another app is the Always-on VPN
 
@@ -115,9 +124,20 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
     setState(() {
       _protonBusy = false;
       _protonMsg = err ?? (remove ? 'Removed.' : 'Saved.');
-      if (err == null) _proton.clear();
+      if (err == null) {
+        _proton.clear();
+        _protonReplace = false;
+      }
     });
     if (err == null) widget.onChanged(widget.config.copyWith(protonConfName: widget.controller.config.protonConfName));
+  }
+
+  Future<void> _scanProton() async {
+    final text = await QrScanPage.scan(context,
+        title: 'Scan Proton config', hint: 'Proton: Downloads > WireGuard configuration > show the QR code');
+    if (text == null || !mounted) return;
+    _proton.text = text;
+    await _saveProton();
   }
 
   @override
@@ -133,25 +153,27 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
         const HelpButton(title: 'What remote access carries', text: _modesHelp, small: true),
       ]),
       const SizedBox(height: 4),
-      SegmentedButton<String>(
-        segments: [
-          for (final e in remoteModeLabels.entries)
-            ButtonSegment(
-                value: e.key,
-                // v2.2.1: short labels - "Everything via home" wrapped mid-word on a phone.
-                label: Text(_shortModeLabels[e.key] ?? e.value, textAlign: TextAlign.center),
-                tooltip: e.value,
-                enabled: modeUnavailable(cfg, e.key) == null || e.key == mode),
-        ],
-        selected: {mode},
-        onSelectionChanged: (v) => unawaited(_pick(v.first)),
-      ),
+      // v2.3.1: a list, not 4 squeezed segments (labels wrapped mid-word).
+      for (final e in remoteModeLabels.entries)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
+          enabled: modeUnavailable(cfg, e.key) == null || e.key == mode,
+          leading: Icon(e.key == mode ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+              color: e.key == mode ? Theme.of(context).colorScheme.primary : null),
+          title: Text(e.value),
+          subtitle: Text(modeUnavailable(cfg, e.key) ?? _modeLines[e.key] ?? ''),
+          onTap: e.key == mode ? null : () => unawaited(_pick(e.key)),
+        ),
       const SizedBox(height: 12),
       if (mode == 'home' || mode == 'dual')
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: TextFormField(
             controller: _devices,
+            minLines: 1,
+            maxLines: 4,
             decoration: const InputDecoration(
               labelText: 'Home devices',
               hintText: '10.10.10.5, 10.10.10.0/24',
@@ -162,6 +184,8 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
             onChanged: (v) => widget.onChanged(widget.config.copyWith(homeDevices: v.trim())),
           ),
         ),
+      if ((mode == 'home' || mode == 'dual') && allowedHomeCidrs(cfg).isNotEmpty)
+        InfoLine('Also through home (tunnel Allowed IPs): ${allowedHomeCidrs(cfg).join(', ')}'),
       if ((mode == 'home' || mode == 'dual') && Platform.isAndroid)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -176,28 +200,39 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
           ),
         ),
       if (mode == 'dual') ...[
-        InfoLine(cfg.protonConfName.isEmpty
-            ? 'No Proton WireGuard config saved yet.'
-            : 'Proton config saved (server ${cfg.protonConfName}).'),
-        TextField(
-          controller: _proton,
-          minLines: 3,
-          maxLines: 8,
-          obscureText: false,
-          enableSuggestions: false,
-          autocorrect: false,
-          decoration: InputDecoration(
-            labelText: cfg.protonConfName.isEmpty ? 'Paste your Proton WireGuard config' : 'Paste a new config to replace it',
-            hintText: '[Interface]\nPrivateKey = ...\n[Peer]\n...',
-            suffixIcon: const HelpButton(title: 'Proton WireGuard config', text: _protonHelp),
-          ),
-        ),
-        Row(children: [
-          TextButton(onPressed: _protonBusy ? null : _saveProton, child: const Text('Save config')),
-          if (cfg.protonConfName.isNotEmpty)
+        if (cfg.protonConfName.isNotEmpty && !_protonReplace)
+          Row(children: [
+            Expanded(child: InfoLine('Proton server ${cfg.protonConfName}')),
+            TextButton(onPressed: () => setState(() => _protonReplace = true), child: const Text('Replace')),
             TextButton(onPressed: _protonBusy ? null : () => _saveProton(remove: true), child: const Text('Remove')),
-          if (_protonMsg != null) Expanded(child: Text(_protonMsg!, style: Theme.of(context).textTheme.bodySmall)),
-        ]),
+          ])
+        else ...[
+          InfoLine(cfg.protonConfName.isEmpty
+              ? 'No Proton WireGuard config saved yet - scan its QR code or paste it.'
+              : 'Scan or paste a new config to replace ${cfg.protonConfName}.'),
+          TextField(
+            controller: _proton,
+            minLines: 3,
+            maxLines: 8,
+            enableSuggestions: false,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'Proton WireGuard config',
+              hintText: '[Interface]\nPrivateKey = ...\n[Peer]\n...',
+              suffixIcon: HelpButton(title: 'Proton WireGuard config', text: _protonHelp),
+            ),
+          ),
+          Wrap(spacing: 4, children: [
+            TextButton.icon(
+                onPressed: _protonBusy ? null : _scanProton,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('Scan QR')),
+            TextButton(onPressed: _protonBusy ? null : _saveProton, child: const Text('Use this config')),
+            if (_protonReplace)
+              TextButton(onPressed: () => setState(() => _protonReplace = false), child: const Text('Cancel')),
+          ]),
+        ],
+        if (_protonMsg != null) Text(_protonMsg!, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 8),
       ],
       if (mode != 'app') ...[
@@ -205,6 +240,15 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
           WarningLine(_link.vpn.unsupportedReason ?? 'Not available on this device.')
         else ...[
           WarningLine(_slotWarning(cfg.vpnName.trim())),
+          if (_link.vpn case final AndroidSystemVpn v)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.settings_outlined),
+                label: const Text('Android VPN settings'),
+                onPressed: () => unawaited(v.openVpnSettings()),
+              ),
+            ),
           // v2.1.22: the warning goes once the VPN is connected (the
           // permission was given later, e.g. from the Status banner).
           if (_permission == false && _silentRefusal && _link.state != HomeLinkState.connected) ...[
@@ -224,14 +268,6 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
             const WarningLine('VPN permission was not given - tap the mode again to allow it.'),
         ],
         if (mode == 'everything') ...[
-          const InfoLine('The router must allow this device\'s tunnel address out to the internet through the '
-              'house VPN gateway (and its kill switch) - see the guide.'),
-          // v2.2.5 (audit M4): without these, traffic goes out directly
-          // whenever the tunnel is down or the app is stopped.
-          if (Platform.isAndroid)
-            const InfoLine('For a full kill switch, turn on "Always-on VPN" and "Block connections without VPN" '
-                'for Cybervulcan in Android\'s VPN settings. Otherwise traffic goes out directly whenever the '
-                'tunnel is down or the app is stopped.'),
           if (Platform.isWindows)
             const InfoLine('If the app or PC stops unexpectedly, traffic goes out directly until the app runs '
                 'again - there is no Windows-wide kill switch.'),
