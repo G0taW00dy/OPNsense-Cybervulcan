@@ -125,6 +125,12 @@ class CybervulcanVpnService : VpnService() {
     @Volatile
     private var lastProbe = ""
 
+    // v2.3.10: the phone's real network (Wi-Fi or mobile) from the default-
+    // network callback; the home check runs on it explicitly, never through
+    // this VPN (through the home tunnel the router always answers).
+    @Volatile
+    private var underlying: Network? = null
+
     // v2.3.7: home/away switch done here, so it happens within seconds of a
     // network change even with the app in the background. The service's own
     // sockets bypass its VPN, so on the home Wi-Fi the router answers directly.
@@ -143,9 +149,18 @@ class CybervulcanVpnService : VpnService() {
         val host = probe.substringBeforeLast(':')
         val port = probe.substringAfterLast(':').toIntOrNull() ?: 443
         probeExec.execute {
+            val net = underlying
             val home = try {
-                java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), 1_500) }
-                true
+                if (net == null) {
+                    false
+                } else {
+                    val addr = net.getAllByName(host).firstOrNull { it is java.net.Inet4Address }
+                        ?: net.getAllByName(host).first()
+                    net.socketFactory.createSocket().use {
+                        it.connect(java.net.InetSocketAddress(addr, port), 1_500)
+                    }
+                    true
+                }
             } catch (e: Exception) {
                 false
             }
@@ -192,8 +207,18 @@ class CybervulcanVpnService : VpnService() {
                 handler.removeCallbacks(networkChanged)
                 handler.postDelayed(networkChanged, 1_500)
             }
-            override fun onAvailable(network: Network) = later()
-            override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = later()
+            override fun onAvailable(network: Network) {
+                underlying = network
+                later()
+            }
+            override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                underlying = network
+                later()
+            }
+            override fun onLost(network: Network) {
+                if (underlying == network) underlying = null
+                later()
+            }
         }
         try {
             getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb)

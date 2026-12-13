@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.10 (pre-release)
+- Fix: leaving home didn't switch back. The service's home check could reach the router through its own home tunnel and so always found it; it now checks on the phone's real network (Wi-Fi or mobile) only, and also when a network is lost.
+
 ## 2.3.9 (pre-release)
 - Home check by the Android VPN service now retries a few times in the 30 s after a network change (a fresh Wi-Fi often isn't ready straight away).
 - The VPN notification shows "At home - all direct" at home and the last home check (time and result), to see what the service decided.
