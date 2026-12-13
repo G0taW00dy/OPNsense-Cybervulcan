@@ -444,7 +444,15 @@ class HomeLink {
       _holdSince = null;
       // v2.3.7: the Proton tunnel stays up (idle) at home, so the Android
       // service can switch straight back to Home + Proton when leaving.
-      final req = SystemVpnRequest.atHome();
+      // v2.3.13: send the CHOSEN mode, not the at-home one - the service
+      // keeps it as its away settings and switches to "at home" by itself
+      // (its own router check). Before, a mode changed at home never reached
+      // the service until Settings > Save.
+      if (remoteModeProblems(cfg).isEmpty && cfg.mode == 'dual' && !_protonUp) {
+        final err = startProton == null ? null : await startProton!();
+        _protonUp = err == null;
+      }
+      final req = SystemVpnRequest.fromConfig(cfg);
       if (req.signature != _runningSig) {
         try {
           await vpn.start(req);

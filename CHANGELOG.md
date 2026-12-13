@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.13 (pre-release)
+- Fix: changing the mode on the Status page at home didn't reach the phone VPN until Settings > Save. The app now always hands the chosen mode to the VPN service, which switches to "at home" by itself.
+
 ## 2.3.12 (pre-release)
 - Fix: the service didn't hear Wi-Fi <-> mobile changes while the app was closed (the callback it used follows the VPN itself). It now watches the phone's real networks, and also checks once a minute.
 
