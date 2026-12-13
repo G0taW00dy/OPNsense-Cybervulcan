@@ -9,6 +9,7 @@ import '../api/models.dart';
 import '../api/opnsense_client.dart';
 import '../api/shaper_models.dart';
 import '../api/wireguard_models.dart' show DotServer;
+import '../net/native_http.dart' show NativeHttpClient;
 import '../net/router_link.dart';
 import 'config.dart';
 import 'house_state.dart';
@@ -392,7 +393,14 @@ Future<SecurityTestResult> _dnsLeak(TestEnv env) async {
     final id = bashWsId(idRes.statusCode, idRes.body);
     for (var i = 1; i <= 8; i++) {
       try {
-        await InternetAddress.lookup('$i.$id.bash.ws').timeout(const Duration(seconds: 3));
+        if (env.web is NativeHttpClient) {
+          // v2.3.6: through the phone's tunnel the lookup must use that
+          // path's DNS too - the system resolver here is the app's own
+          // network, outside its VPN (showed the carrier as a false leak).
+          await env.web.head(Uri.parse('http://$i.$id.bash.ws/')).timeout(const Duration(seconds: 4));
+        } else {
+          await InternetAddress.lookup('$i.$id.bash.ws').timeout(const Duration(seconds: 3));
+        }
       } on Object {
         // NXDOMAIN is expected - the lookup itself is what counts.
       }
@@ -408,7 +416,7 @@ Future<SecurityTestResult> _dnsLeak(TestEnv env) async {
     notes.add('bash.ws unavailable: $e');
   }
 
-  try {
+  if (env.web is! NativeHttpClient) try {
     final before = seen.length;
     for (var i = 0; i < 3; i++) {
       final a = await InternetAddress.lookup('whoami.akamai.net').timeout(const Duration(seconds: 4));
