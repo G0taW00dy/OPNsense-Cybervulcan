@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.3 (pre-release)
+- Fix: "Carry all apps" in Home devices only blocked the internet (the setting didn't reach the VPN service).
+
 ## 2.3.2 (pre-release)
 - Home devices only (Android): new "Carry all apps" switch - the phone VPN carries every app and sends the internet part straight out, so Android's "Block connections without VPN" works in this mode too.
 - Home devices only (Android): encrypted DNS - names that aren't home names are looked up over DNS-over-TLS with Quad9 (the same servers the router uses) instead of the mobile network's DNS. Switch "Encrypted DNS (Quad9)" off to go back.
