@@ -267,8 +267,8 @@ func (s *Session) handleTCP(r *tcp.ForwarderRequest) {
 		if d == nil {
 			d = &net.Dialer{}
 		}
-		if !target.IsValid() {
-			d = nil
+		if !target.IsValid() || sd.TLSServerName != "" {
+			d = nil // v2.3.1: no plain TCP DNS when the upstream is DNS-over-TLS
 		}
 	}
 	if d == nil {

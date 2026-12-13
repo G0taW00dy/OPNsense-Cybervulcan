@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.2 (pre-release)
+- Home devices only (Android): new "Carry all apps" switch - the phone VPN carries every app and sends the internet part straight out, so Android's "Block connections without VPN" works in this mode too.
+- Home devices only (Android): encrypted DNS - names that aren't home names are looked up over DNS-over-TLS with Quad9 (the same servers the router uses) instead of the mobile network's DNS. Switch "Encrypted DNS (Quad9)" off to go back.
+- Tests: skipped checks no longer keep spinning until the whole run ends.
+- Status: "This phone: Proton ..." without "(house above)".
+
 ## 2.3.1 (pre-release)
 Simpler settings and fixes from the first Home + Proton tests.
 - Settings: long sections are split into fold-out parts (closed by default, one-line summary): Tunnels, Key expiry, Server switcher, Connection, What it carries. The Shaper moved to its own section, "Speed & lag control". Fields no longer sit side by side, so names aren't cut off.

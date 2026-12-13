@@ -19,6 +19,7 @@ class SystemVpnRequest {
     this.transport = 'wireguard',
     this.config,
     this.split,
+    this.direct = false,
   });
 
   /// From [AppConfig]: routes, allowed destinations and DNS for its mode.
@@ -31,6 +32,7 @@ class SystemVpnRequest {
         config: cfg,
         // v2.3 split DNS: Android only (the Windows adapter keeps its own DNS).
         split: Platform.isAndroid ? systemVpnSplit(cfg) : null,
+        direct: Platform.isAndroid && systemVpnDirect(cfg),
       );
 
   /// The settings this request came from (Windows needs the endpoint and
@@ -49,6 +51,9 @@ class SystemVpnRequest {
   /// v2.3 split DNS (remote_modes.dart systemVpnSplit), null = none.
   final Map<String, Object?>? split;
 
+  /// v2.3.1: the internet part goes straight out (remote_modes.dart systemVpnDirect).
+  final bool direct;
+
   Map<String, Object?> toArgs() => {
         'mode': mode,
         'routes': routes,
@@ -57,6 +62,7 @@ class SystemVpnRequest {
         'mtu': mtu,
         'transport': transport,
         if (split != null) 'split': split,
+        if (direct) 'direct': true,
       };
 
   /// Same request? (restart only when something changed)

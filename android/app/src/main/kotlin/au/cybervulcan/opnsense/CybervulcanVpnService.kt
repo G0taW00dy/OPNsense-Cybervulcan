@@ -191,6 +191,8 @@ class CybervulcanVpnService : VpnService() {
         val routes = cfg.optJSONArray("routes") ?: JSONArray()
         val dns = cfg.optString("dns", "")
         val split = cfg.optJSONObject("split")
+        // v2.3.1: "home" carrying all traffic, internet straight out (Go side).
+        val direct = cfg.optBoolean("direct", false)
 
         if (running) {
             CvNative.vpnStop() // closes the old interface
@@ -227,7 +229,7 @@ class CybervulcanVpnService : VpnService() {
         } catch (e: Exception) {
             return "Invalid route or DNS server: ${e.message}"
         }
-        if (newMode == "home") {
+        if (newMode == "home" && !direct) {
             // Split tunnel: IPv6 keeps using the normal network. (With no
             // IPv6 route Android would otherwise block IPv6 for all apps.)
             builder.allowFamily(OsConstants.AF_INET6)
@@ -247,6 +249,7 @@ class CybervulcanVpnService : VpnService() {
             .put("mtu", mtu)
             .put("transport", cfg.optString("transport", "wireguard"))
             .put("allowed", cfg.optJSONArray("allowed") ?: JSONArray())
+            .put("direct", direct)
         if (split != null) {
             // The phone's own DNS is the upstream for other names unless the
             // app gave one (Proton's DNS in "Home + Proton").

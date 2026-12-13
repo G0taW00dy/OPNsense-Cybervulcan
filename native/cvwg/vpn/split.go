@@ -24,8 +24,10 @@ package vpn
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"strings"
@@ -42,6 +44,13 @@ type SplitDNS struct {
 	UpstreamDialer Dialer
 	// Timeout per upstream attempt (default 4 s).
 	Timeout time.Duration
+	// TLSServerName (v2.3.1): when set, Upstream is DNS-over-TLS (port 853)
+	// and the server certificate must be valid for this name, e.g.
+	// "dns.quad9.net". The phone's network DNS then no longer replaces it.
+	TLSServerName string
+
+	dotMu   sync.Mutex
+	dotIdle map[netip.AddrPort]*tls.Conn // one reusable connection per server
 }
 
 const (
@@ -178,11 +187,86 @@ func (c *splitDNSConn) resolve(q []byte) []byte {
 		d = &net.Dialer{}
 	}
 	for _, up := range c.s.upstreams(c.sd) {
+		if c.sd.TLSServerName != "" {
+			if r := c.sd.exchangeTLS(c.s.ctx, d, up, q, timeout); r != nil {
+				return r
+			}
+			continue
+		}
 		if r := exchange(c.s.ctx, d, up, q, timeout); r != nil {
 			return r
 		}
 	}
 	return nil
+}
+
+// exchangeTLS sends one query over DNS-over-TLS (RFC 7858: 2-byte length
+// prefix), reusing an idle connection to the server when there is one.
+func (sd *SplitDNS) exchangeTLS(parent context.Context, d Dialer, server netip.AddrPort, q []byte, timeout time.Duration) []byte {
+	try := func(conn *tls.Conn) []byte {
+		_ = conn.SetDeadline(time.Now().Add(timeout))
+		msg := make([]byte, 2+len(q))
+		binary.BigEndian.PutUint16(msg, uint16(len(q)))
+		copy(msg[2:], q)
+		if _, err := conn.Write(msg); err != nil {
+			return nil
+		}
+		for {
+			var hdr [2]byte
+			if _, err := io.ReadFull(conn, hdr[:]); err != nil {
+				return nil
+			}
+			buf := make([]byte, binary.BigEndian.Uint16(hdr[:]))
+			if _, err := io.ReadFull(conn, buf); err != nil {
+				return nil
+			}
+			if len(buf) >= 2 && len(q) >= 2 && buf[0] == q[0] && buf[1] == q[1] {
+				return buf
+			}
+		}
+	}
+	sd.dotMu.Lock()
+	conn := sd.dotIdle[server]
+	delete(sd.dotIdle, server)
+	sd.dotMu.Unlock()
+	if conn != nil {
+		if r := try(conn); r != nil {
+			sd.putIdle(server, conn)
+			return r
+		}
+		_ = conn.Close()
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	raw, err := d.DialContext(ctx, "tcp", server.String())
+	if err != nil {
+		return nil
+	}
+	conn = tls.Client(raw, &tls.Config{ServerName: sd.TLSServerName, MinVersion: tls.VersionTLS12})
+	if err := conn.HandshakeContext(ctx); err != nil {
+		_ = raw.Close()
+		return nil
+	}
+	r := try(conn)
+	if r == nil {
+		_ = conn.Close()
+		return nil
+	}
+	sd.putIdle(server, conn)
+	return r
+}
+
+func (sd *SplitDNS) putIdle(server netip.AddrPort, conn *tls.Conn) {
+	sd.dotMu.Lock()
+	defer sd.dotMu.Unlock()
+	if sd.dotIdle == nil {
+		sd.dotIdle = map[netip.AddrPort]*tls.Conn{}
+	}
+	if old := sd.dotIdle[server]; old != nil {
+		_ = conn.Close() // keep one per server
+		return
+	}
+	sd.dotIdle[server] = conn
 }
 
 // exchange sends one query over UDP and returns the reply (nil on failure).
@@ -260,7 +344,7 @@ func (s *Session) SetUpstreamDNS(servers []netip.AddrPort) {
 // SetUpstreamDNSIfDirect follows the phone's network DNS, but only when the
 // upstream is the normal network (not a tunnel's own DNS).
 func (s *Session) SetUpstreamDNSIfDirect(servers []netip.AddrPort) {
-	if s.opts.Split == nil || s.opts.Split.UpstreamDialer != nil {
+	if s.opts.Split == nil || s.opts.Split.UpstreamDialer != nil || s.opts.Split.TLSServerName != "" {
 		return
 	}
 	s.SetUpstreamDNS(servers)

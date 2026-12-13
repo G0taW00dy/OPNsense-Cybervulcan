@@ -59,7 +59,7 @@ List<String> _dedupe(Iterable<String> xs) {
 /// home -> the home devices + the router (/32); everything -> default
 /// routes for IPv4 and IPv6 (IPv6 is then dropped inside, so it can't leak).
 List<String> systemVpnRoutes(AppConfig cfg) => switch (cfg.mode) {
-      'home' => homeRoutes(cfg),
+      'home' => cfg.homeAllTraffic ? const ['0.0.0.0/0', '::/0'] : homeRoutes(cfg),
       'everything' || 'dual' => const ['0.0.0.0/0', '::/0'],
       _ => const [],
     };
@@ -95,10 +95,24 @@ Map<String, Object?>? systemVpnSplit(AppConfig cfg) {
   return {
     'homeSuffixes': cfg.homeDnsSuffixes,
     'homeDns': router,
-    'upstream': cfg.mode == 'dual' ? const [protonDnsServer] : const <String>[],
+    'upstream': cfg.mode == 'dual'
+        ? const [protonDnsServer]
+        : cfg.encryptedDns
+            ? quad9Dot
+            : const <String>[],
     'upstreamVia': cfg.mode == 'dual' ? 'proton' : '',
+    // v2.3.1: other names encrypted (DNS-over-TLS) in "Home devices only".
+    'upstreamTls': cfg.mode == 'home' && cfg.encryptedDns ? quad9DotName : '',
   };
 }
+
+/// v2.3.1: Quad9 over DNS-over-TLS - the same servers the router uses.
+const quad9Dot = ['9.9.9.9:853', '149.112.112.112:853'];
+const quad9DotName = 'dns.quad9.net';
+
+/// v2.3.1: "Home devices only" carrying all traffic: the internet part is
+/// dialled straight out by the app (see [AppConfig.homeAllTraffic]).
+bool systemVpnDirect(AppConfig cfg) => cfg.mode == 'home' && cfg.homeAllTraffic;
 
 /// Proton's DNS server inside its WireGuard tunnels.
 const protonDnsServer = '10.2.0.1';
@@ -107,7 +121,7 @@ const protonDnsServer = '10.2.0.1';
 /// `everything` IPv4 only: IPv6 is routed in but refused.
 List<String> systemVpnAllowed(AppConfig cfg) => switch (cfg.mode) {
       'everything' => const ['0.0.0.0/0'],
-      'dual' => homeRoutes(cfg),
+      'home' || 'dual' => homeRoutes(cfg),
       _ => [for (final r in systemVpnRoutes(cfg)) if (!r.contains(':')) r],
     };
 

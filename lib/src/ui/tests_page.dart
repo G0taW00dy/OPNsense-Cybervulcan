@@ -204,6 +204,7 @@ class _TestsPageState extends State<TestsPage> {
             summary: 'Can\'t judge from the app in this mode (the app goes around its own VPN) - '
                 'check ipleak.net in your browser.',
           ));
+      setState(() => _running.remove(t.id)); // v2.3.1: no spinner left behind
       return;
     }
     final e = env ?? await _env();

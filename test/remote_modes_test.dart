@@ -415,7 +415,17 @@ void main() {
       final sh = systemVpnSplit(h)!;
       expect(sh['homeDns'], '10.10.10.254');
       expect(sh['homeSuffixes'], containsAll(['example.com', 'home.arpa', 'lan', 'other.test']));
-      expect(sh['upstream'], isEmpty);
+      // v2.3.1: encrypted DNS (Quad9 DoT) by default, phone DNS when off.
+      expect(sh['upstream'], quad9Dot);
+      expect(sh['upstreamTls'], 'dns.quad9.net');
+      expect(systemVpnSplit(h.copyWith(encryptedDns: false))!['upstream'], isEmpty);
+      expect(systemVpnSplit(h.copyWith(encryptedDns: false))!['upstreamTls'], '');
+      // v2.3.1: "Carry all apps" routes everything, dials home only for the home list.
+      final all = h.copyWith(homeAllTraffic: true);
+      expect(systemVpnRoutes(all), ['0.0.0.0/0', '::/0']);
+      expect(systemVpnAllowed(all), ['10.10.10.5/32', '10.10.10.254/32']);
+      expect(systemVpnDirect(all), isTrue);
+      expect(systemVpnDirect(h), isFalse);
       final sd = systemVpnSplit(cfgFor('dual'))!;
       expect(sd['upstream'], [protonDnsServer]);
       expect(sd['upstreamVia'], 'proton');

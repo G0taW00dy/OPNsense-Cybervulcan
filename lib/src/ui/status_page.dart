@@ -290,7 +290,7 @@ class _HeaderCard extends StatelessWidget {
               controller.homeLink.state == HomeLinkState.connected)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('This phone: Proton ${controller.config.protonConfName} (house above)',
+              child: Text('This phone: Proton ${controller.config.protonConfName}',
                   style: t.bodyMedium?.copyWith(color: OpnColors.glassCyan)),
             ),
           if (snapshot.failoverActive && !(snapshot.bypassActive ?? false))

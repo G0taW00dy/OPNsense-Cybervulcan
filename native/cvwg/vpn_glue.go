@@ -22,6 +22,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/G0taW00dy/opnsense-cybervulcan/native/cvwg/vpn"
 	"golang.zx2c4.com/wireguard/tun"
@@ -35,6 +36,11 @@ type vpnStartConfig struct {
 	Mode      string `json:"mode,omitempty"`      // "home" | "everything" | "dual"
 	// Split DNS (v2.3, "home" and "dual"): see vpn.SplitDNS.
 	Split *splitConfig `json:"split,omitempty"`
+	// Direct (v2.3.1, "home"): every destination outside the home list is
+	// dialled straight out on the phone's own network (this app is outside
+	// its own VPN), so the system VPN can carry all traffic and Android's
+	// "Block connections without VPN" works in this mode too.
+	Direct bool `json:"direct,omitempty"`
 }
 
 // splitConfig is the JSON form of vpn.SplitDNS.
@@ -44,6 +50,9 @@ type splitConfig struct {
 	Upstream     []string `json:"upstream"` // other names; empty = the phone's network DNS (networkChanged)
 	// UpstreamVia "proton" (through the Proton tunnel) or "" (the normal network).
 	UpstreamVia string `json:"upstreamVia,omitempty"`
+	// UpstreamTLS (v2.3.1): server name for DNS-over-TLS upstreams on port
+	// 853 (e.g. "dns.quad9.net"); empty = plain DNS.
+	UpstreamTLS string `json:"upstreamTls,omitempty"`
 }
 
 func parseAddrPort53(s string) (netip.AddrPort, error) {
@@ -74,6 +83,7 @@ func (c *splitConfig) toSplit() (*vpn.SplitDNS, error) {
 		}
 		sd.Upstream = append(sd.Upstream, ap)
 	}
+	sd.TLSServerName = strings.TrimSpace(c.UpstreamTLS)
 	if c.UpstreamVia == "proton" {
 		sd.UpstreamDialer = protonDialer
 	}
@@ -129,6 +139,9 @@ var protonDialer = vpn.DialerFunc(func(ctx context.Context, network, address str
 })
 
 var errNoProton = errors.New("the Proton tunnel is not connected")
+
+// directDialer dials on the phone's own network (v2.3.1 "home" with Direct).
+var directDialer = vpn.DialerFunc((&net.Dialer{Timeout: 15 * time.Second}).DialContext)
 
 // vpnDialers maps a transport name to its dialer factory.
 var vpnDialers = map[string]func() (vpn.Dialer, error){
@@ -186,6 +199,8 @@ func vpnStart(dev tun.Device, cfgJSON string) string {
 	}
 	if strings.EqualFold(cfg.Mode, "dual") {
 		opts.Other = protonDialer
+	} else if cfg.Direct {
+		opts.Other = directDialer
 	}
 
 	vpnMu.Lock()

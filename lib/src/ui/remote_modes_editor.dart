@@ -184,6 +184,24 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
             onChanged: (v) => widget.onChanged(widget.config.copyWith(homeDevices: v.trim())),
           ),
         ),
+      if (mode == 'home' && Platform.isAndroid) ...[
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: const Text('Carry all apps'),
+          subtitle: const Text('Internet still goes straight out. Needed for Android\'s "Block connections without VPN".'),
+          value: cfg.homeAllTraffic,
+          onChanged: (v) => widget.onChanged(widget.config.copyWith(homeAllTraffic: v)),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: const Text('Encrypted DNS (Quad9)'),
+          subtitle: const Text('Other names are looked up over DNS-over-TLS, like the router does. Off = the mobile network\'s DNS.'),
+          value: cfg.encryptedDns,
+          onChanged: (v) => widget.onChanged(widget.config.copyWith(encryptedDns: v)),
+        ),
+      ],
       if ((mode == 'home' || mode == 'dual') && allowedHomeCidrs(cfg).isNotEmpty)
         InfoLine('Also through home (tunnel Allowed IPs): ${allowedHomeCidrs(cfg).join(', ')}'),
       if ((mode == 'home' || mode == 'dual') && Platform.isAndroid)
@@ -240,6 +258,8 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
           WarningLine(_link.vpn.unsupportedReason ?? 'Not available on this device.')
         else ...[
           WarningLine(_slotWarning(cfg.vpnName.trim())),
+          if (Platform.isAndroid && mode == 'home' && !cfg.homeAllTraffic)
+            const InfoLine('With "Block connections without VPN" on, turn on "Carry all apps" above - otherwise the internet is blocked.'),
           if (_link.vpn case final AndroidSystemVpn v)
             Align(
               alignment: Alignment.centerLeft,

@@ -84,6 +84,8 @@ class AppConfig {
     this.everythingDns = '',
     this.homeDomains = '',
     this.protonConfName = '',
+    this.homeAllTraffic = false,
+    this.encryptedDns = true,
     this.vpnProvider = '',
     this.mainKeyExpiry = '',
     this.backupKeyExpiry = '',
@@ -264,6 +266,15 @@ class AppConfig {
   /// v2.3: label of the Proton WireGuard config saved for "Home + Proton"
   /// (its server endpoint; the config itself lives in SecretStore). Empty = none.
   final String protonConfName;
+
+  /// v2.3.1 "Home devices only": the phone VPN carries all traffic and sends
+  /// the internet part straight out (needed for Android's "Block connections
+  /// without VPN"). Off = only the home devices are routed into the VPN.
+  final bool homeAllTraffic;
+
+  /// v2.3.1 "Home devices only": other names are looked up encrypted
+  /// (DNS-over-TLS to Quad9) instead of with the phone network's DNS.
+  final bool encryptedDns;
 
   /// VPN provider profile for the server switcher: `proton`, `mullvad` or `other` (empty = guess from [vpnName]).
   final String vpnProvider;
@@ -489,6 +500,8 @@ class AppConfig {
     String? everythingDns,
     String? homeDomains,
     String? protonConfName,
+    bool? homeAllTraffic,
+    bool? encryptedDns,
     String? vpnProvider,
     String? mainKeyExpiry,
     String? backupKeyExpiry,
@@ -570,6 +583,8 @@ class AppConfig {
         everythingDns: everythingDns ?? this.everythingDns,
         homeDomains: homeDomains ?? this.homeDomains,
         protonConfName: protonConfName ?? this.protonConfName,
+        homeAllTraffic: homeAllTraffic ?? this.homeAllTraffic,
+        encryptedDns: encryptedDns ?? this.encryptedDns,
         vpnProvider: vpnProvider ?? this.vpnProvider,
         mainKeyExpiry: mainKeyExpiry ?? this.mainKeyExpiry,
         backupKeyExpiry: backupKeyExpiry ?? this.backupKeyExpiry,
@@ -652,6 +667,8 @@ class AppConfig {
         'everythingDns': everythingDns,
         'homeDomains': homeDomains,
         'protonConfName': protonConfName,
+        'homeAllTraffic': homeAllTraffic,
+        'encryptedDns': encryptedDns,
         'vpnProvider': vpnProvider,
         'mainKeyExpiry': mainKeyExpiry,
         'backupKeyExpiry': backupKeyExpiry,
@@ -786,6 +803,8 @@ class AppConfig {
       everythingDns: s('everythingDns', d.everythingDns),
       homeDomains: s('homeDomains', d.homeDomains),
       protonConfName: s('protonConfName', d.protonConfName),
+      homeAllTraffic: b('homeAllTraffic', d.homeAllTraffic),
+      encryptedDns: b('encryptedDns', d.encryptedDns),
       vpnProvider: s('vpnProvider', d.vpnProvider),
       mainKeyExpiry: s('mainKeyExpiry', d.mainKeyExpiry),
       backupKeyExpiry: s('backupKeyExpiry', d.backupKeyExpiry),

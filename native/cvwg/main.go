@@ -35,7 +35,7 @@ import (
 )
 
 // Version is reported to the app (and shown in its diagnostics).
-const Version = "cvwg 1.2.0"
+const Version = "cvwg 1.2.1"
 
 var (
 	mu      sync.Mutex
