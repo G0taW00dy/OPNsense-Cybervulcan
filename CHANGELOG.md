@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.8 (pre-release)
+- Fix: the Android VPN service's home check never ran (it was given the router's LAN address, which the app often doesn't know). It now checks the router's own name, the same way the app does, so home/away switches without opening the app.
+
 ## 2.3.7 (pre-release)
 - Home/away switch-over now happens inside the Android VPN service: on every network change it checks whether the router answers directly and switches to "At home - all direct" or back to the chosen mode within seconds, even with the app in the background (2.3.6 still waited for the app).
 - Home + Proton: the Proton tunnel stays up (idle) at home so leaving switches straight back.

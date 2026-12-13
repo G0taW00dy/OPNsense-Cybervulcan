@@ -41,12 +41,14 @@ class SystemVpnRequest {
   /// v2.3.7: the router's LAN address + web port; the Android VPN service
   /// itself tries it on every network change to switch home/away at once,
   /// even while the app is in the background.
+  // v2.3.8: the router's own name from its address (e.g. router.example.com),
+  // looked up on the phone's network like the app's own home check - the
+  // LAN IP was often unknown (no probe at all) or not reachable from Wi-Fi.
   static String? _homeProbe(AppConfig cfg) {
-    final ip = cfg.routerTunnelIp;
-    if (ip == null) return null;
-    final u = Uri.tryParse(cfg.baseUrl);
-    final port = (u != null && u.hasPort) ? u.port : 443;
-    return '$ip:$port';
+    final u = Uri.tryParse(cfg.baseUrl.trim());
+    if (u == null || u.host.isEmpty) return null;
+    final port = u.hasPort ? u.port : (u.scheme == 'http' ? 80 : 443);
+    return '${u.host}:$port';
   }
 
   /// v2.3.4 (Android, at home): the VPN stays up - so Always-on VPN and
