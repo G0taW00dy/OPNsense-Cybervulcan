@@ -111,8 +111,19 @@ class CybervulcanVpnService : VpnService() {
             // Older library without the call: the Go watchdog still rebinds.
         }
         VpnChannel.notifyNetworkChanged()
-        probeHome()
+        probeSoon()
     }
+
+    // v2.3.9: a fresh Wi-Fi often isn't ready 1.5 s after the change (no
+    // route / DNS yet), so check again a few times over the next half minute.
+    private fun probeSoon() {
+        for (d in longArrayOf(500, 4_000, 10_000, 25_000)) {
+            handler.postDelayed({ probeHome() }, d)
+        }
+    }
+
+    @Volatile
+    private var lastProbe = ""
 
     // v2.3.7: home/away switch done here, so it happens within seconds of a
     // network change even with the app in the background. The service's own
@@ -125,7 +136,10 @@ class CybervulcanVpnService : VpnService() {
         val awayCfg = try { JSONObject(away) } catch (e: Exception) { return }
         val probe = awayCfg.optString("homeProbe", "")
         val awayMode = awayCfg.optString("mode", "home")
-        if (probe.isEmpty() || awayMode == "app") return
+        if (probe.isEmpty() || awayMode == "app") {
+            lastProbe = if (probe.isEmpty()) "home check off (no router name)" else ""
+            return
+        }
         val host = probe.substringBeforeLast(':')
         val port = probe.substringAfterLast(':').toIntOrNull() ?: 443
         probeExec.execute {
@@ -137,6 +151,9 @@ class CybervulcanVpnService : VpnService() {
             }
             handler.post {
                 if (!running) return@post
+                lastProbe = "home check ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}: " +
+                    (if (home) "router answered" else "no router")
+                notifyStatus(lastTransportUp ?: false)
                 val wantMode = if (home) "athome" else awayMode
                 if (wantMode == mode) return@post
                 val want = if (home) atHomeConfig(awayCfg) else away
@@ -239,7 +256,7 @@ class CybervulcanVpnService : VpnService() {
             stopVpn()
             stopSelf()
         } else {
-            handler.postDelayed({ probeHome() }, 1_000)
+            probeSoon()
         }
         return START_NOT_STICKY
     }
@@ -417,10 +434,15 @@ class CybervulcanVpnService : VpnService() {
         }
         return builder
             .setSmallIcon(R.drawable.ic_stat_opn)
-            .setContentTitle(if (transportUp) "Connected to home - ${modeLabel()}" else "Home link waiting - ${modeLabel()}")
+            .setContentTitle(
+                if (mode == "athome") "At home - all direct"
+                else if (transportUp) "Connected to home - ${modeLabel()}"
+                else "Home link waiting - ${modeLabel()}"
+            )
             .setContentText(
-                if (transportUp) "Tap to open Cybervulcan"
-                else "Remote access is not connected - open Cybervulcan"
+                (if (mode == "athome" || transportUp) "Tap to open Cybervulcan"
+                else "Remote access is not connected - open Cybervulcan") +
+                    (if (lastProbe.isNotEmpty()) " · $lastProbe" else "")
             )
             .setContentIntent(openAppIntent())
             .setOngoing(true)

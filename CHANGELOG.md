@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.9 (pre-release)
+- Home check by the Android VPN service now retries a few times in the 30 s after a network change (a fresh Wi-Fi often isn't ready straight away).
+- The VPN notification shows "At home - all direct" at home and the last home check (time and result), to see what the service decided.
+
 ## 2.3.8 (pre-release)
 - Fix: the Android VPN service's home check never ran (it was given the router's LAN address, which the app often doesn't know). It now checks the router's own name, the same way the app does, so home/away switches without opening the app.
 
