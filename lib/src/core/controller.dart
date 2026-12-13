@@ -66,6 +66,7 @@ class CybervulcanController extends ChangeNotifier {
   final HomeLink homeLink;
 
   AppConfig config = const AppConfig();
+  StreamSubscription<void>? _netSub;
   ApiCredentials? _creds;
   WireGuardSecrets _wg = const WireGuardSecrets();
 
@@ -226,6 +227,12 @@ class CybervulcanController extends ChangeNotifier {
     await _loadWireGuard();
     homeLink.startProton = _startProton;
     _applyLowLag();
+    // v2.3.6: on a network change check for the router now and again a few
+    // seconds later (home needs two sightings) instead of waiting for polls.
+    _netSub ??= networkChanges.stream.listen((_) {
+      unawaited(refresh());
+      Timer(const Duration(seconds: 4), () => unawaited(refresh()));
+    });
     homeLink.stopProton = () async {
       if (link.tunnel case final NativeTunnel t) t.protonDown();
     };
@@ -1900,6 +1907,18 @@ class CybervulcanController extends ChangeNotifier {
     return null;
   }
 
+  /// v2.3.6: this phone's own Proton city while it is away in Home + Proton
+  /// (its internet leaves there, not through the house); null otherwise.
+  String? phoneProtonCity() {
+    if (config.mode != 'dual' || config.protonConfName.isEmpty) return null;
+    if (homeLink.state != HomeLinkState.connected || homeLink.mode == 'athome') return null;
+    final host = config.protonConfName.split(':').first;
+    for (final s in cachedServers()) {
+      if (s.entryIp == host) return (s.city == null || s.city!.isEmpty) ? s.name : s.city;
+    }
+    return 'Proton';
+  }
+
   /// v2.3.5: the router-list name of this phone's Proton server (e.g.
   /// "SG#82 - Singapore"), or the endpoint when it isn't in the list.
   String protonServerLabel() {
@@ -2047,6 +2066,7 @@ class CybervulcanController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    unawaited(_netSub?.cancel());
     _backgroundTimer?.cancel();
     _client?.close();
     unawaited(link.close());

@@ -46,7 +46,7 @@ const bypassConfirmUri = 'cybervulcan://bypass/confirm';
 const bypassOffUri = 'cybervulcan://bypass/off';
 const refreshUri = 'cybervulcan://refresh';
 
-Future<void> pushWidgetState(HouseSnapshot s, AppConfig cfg) async {
+Future<void> pushWidgetState(HouseSnapshot s, AppConfig cfg, {String? phoneExit}) async {
   if (!s.configured) {
     await _save({
       WidgetKeys.status: 'NOT SET UP',
@@ -92,8 +92,9 @@ Future<void> pushWidgetState(HouseSnapshot s, AppConfig cfg) async {
   ].join('  ·  ');
   await _save({
     WidgetKeys.status: heroLabel(s).toUpperCase(),
-    WidgetKeys.title: heroTitle(s, cfg),
-    WidgetKeys.detail: detail,
+    // v2.3.6: away in Home + Proton show this phone's own Proton city.
+    WidgetKeys.title: phoneExit ?? heroTitle(s, cfg),
+    WidgetKeys.detail: phoneExit == null ? detail : 'This phone  ·  house: ${heroTitle(s, cfg)}',
     WidgetKeys.where: where,
     WidgetKeys.health: s.health.name,
     WidgetKeys.bypass: bypass == null ? '?' : (bypass ? '1' : '0'),

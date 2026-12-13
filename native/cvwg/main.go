@@ -27,6 +27,7 @@ package main
 import "C"
 
 import (
+	"net/netip"
 	"encoding/json"
 	"os"
 	"sync"
@@ -37,7 +38,7 @@ import (
 )
 
 // Version is reported to the app (and shown in its diagnostics).
-const Version = "cvwg 1.3.0"
+const Version = "cvwg 1.3.1"
 
 var (
 	mu      sync.Mutex
@@ -115,6 +116,9 @@ func cvwg_proton_up(cfgJSON *C.char) *C.char {
 		return jsonCString(map[string]string{"error": err.Error()})
 	}
 	proton = t
+	// v2.3.6 adaptive "Keep lag low": watch the ping to Proton's DNS server
+	// (inside the tunnel) and tighten the buffers while it climbs.
+	t.RunAdaptive(netip.MustParseAddr("10.2.0.1"))
 	return jsonCString(map[string]bool{"up": true})
 }
 

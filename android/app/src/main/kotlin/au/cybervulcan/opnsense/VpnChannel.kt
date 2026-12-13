@@ -27,6 +27,20 @@ import org.json.JSONObject
 class VpnChannel(private val activity: Activity, messenger: BinaryMessenger) {
     companion object {
         const val REQUEST_PREPARE = 7302
+
+        // v2.3.6: tells Dart the phone changed network (Wi-Fi <-> mobile),
+        // so it checks for the router straight away.
+        @Volatile
+        private var channel: MethodChannel? = null
+
+        fun notifyNetworkChanged() {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                try {
+                    channel?.invokeMethod("networkChanged", null)
+                } catch (_: Throwable) {
+                }
+            }
+        }
     }
 
     private var pendingPrepare: MethodChannel.Result? = null
@@ -34,7 +48,9 @@ class VpnChannel(private val activity: Activity, messenger: BinaryMessenger) {
     private var lastRefusalSilent = false
 
     init {
-        MethodChannel(messenger, "cybervulcan/vpn").setMethodCallHandler { call, result ->
+        val ch = MethodChannel(messenger, "cybervulcan/vpn")
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
             when (call.method) {
                 "prepare" -> prepare(result)
                 "start" -> {

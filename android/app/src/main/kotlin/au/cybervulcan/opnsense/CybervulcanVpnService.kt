@@ -108,6 +108,7 @@ class CybervulcanVpnService : VpnService() {
         } catch (e: Throwable) {
             // Older library without the call: the Go watchdog still rebinds.
         }
+        VpnChannel.notifyNetworkChanged()
     }
 
     /** DNS servers of the phone's own network (this app is outside the VPN). */

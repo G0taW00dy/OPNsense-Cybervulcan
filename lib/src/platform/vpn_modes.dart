@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -187,8 +188,21 @@ class UnsupportedSystemVpn implements SystemVpn {
 /// Android VpnService through MethodChannel `cybervulcan/vpn`
 /// (android/.../VpnChannel.kt + CybervulcanVpnService.kt). The service talks
 /// to the Go library directly (JNI), so the VPN outlives the Flutter engine.
+/// v2.3.6: fires when Android says the phone changed network (Wi-Fi <->
+/// mobile), so the app checks for the router straight away.
+final StreamController<void> networkChanges = StreamController<void>.broadcast();
+bool _networkHandlerSet = false;
+
 class AndroidSystemVpn implements SystemVpn {
-  AndroidSystemVpn([MethodChannel? channel]) : _ch = channel ?? const MethodChannel('cybervulcan/vpn');
+  AndroidSystemVpn([MethodChannel? channel]) : _ch = channel ?? const MethodChannel('cybervulcan/vpn') {
+    if (!_networkHandlerSet) {
+      _networkHandlerSet = true;
+      _ch.setMethodCallHandler((call) async {
+        if (call.method == 'networkChanged') networkChanges.add(null);
+        return null;
+      });
+    }
+  }
   final MethodChannel _ch;
 
   @override

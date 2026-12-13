@@ -111,7 +111,8 @@ Future<void> main(List<String> args) async {
       onStateChange: (st) => controller.setForeground(
           st == AppLifecycleState.resumed || st == AppLifecycleState.inactive),
     );
-    controller.addListener(() => unawaited(pushWidgetState(controller.snapshot, controller.config)));
+    controller.addListener(() => unawaited(
+        pushWidgetState(controller.snapshot, controller.config, phoneExit: controller.phoneProtonCity())));
     // Defer until the first frame so the navigator exists for the dialog.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(AndroidWidgetBridge(onConfirmBypass: requestBypassConfirm).init());

@@ -22,3 +22,12 @@ func TestLowLagReachesStack(t *testing.T) {
 		t.Fatal("could not apply buffer sizes")
 	}
 }
+
+func TestICMPChecksum(t *testing.T) {
+	msg := []byte{8, 0, 0, 0, 0x43, 0x56, 0, 1, 'c', 'v', 'l', 'g'}
+	sum := icmpChecksum(msg)
+	msg[2], msg[3] = byte(sum>>8), byte(sum)
+	if icmpChecksum(msg) != 0 {
+		t.Fatal("checksum does not verify")
+	}
+}

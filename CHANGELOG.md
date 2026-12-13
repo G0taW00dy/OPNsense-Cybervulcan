@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.6 (pre-release)
+- Faster switch-over (Android): when the phone changes network (Wi-Fi <-> mobile) the app checks for the router straight away instead of waiting for the next polls, so "At home - all direct" and back happen in seconds.
+- Keep lag low is now adaptive in Home + Proton: the app pings through the Proton tunnel and tightens the buffers further while the ping climbs, then relaxes when it is calm.
+- Status and the home-screen widget: away in Home + Proton the big title is this phone's own Proton city; the house exit becomes the small line. Text no longer runs over the volcano drawing.
+- Status: tunnels, kill switch and servers fold into "Tunnels & servers".
+- Tests: at home the leak checks don't try the phone's tunnels; through the tunnel the DNS leak lookups use the tunnel's DNS (no false carrier "leak").
+- Build: GitHub actions moved to their Node 24 versions.
+
 ## 2.3.5 (pre-release)
 - Tests in Home + Proton / Everything (Android): the leak checks now run through the phone's own tunnel (Proton or home, with that path's DNS), so they show what other apps get. New checks: "Tunnel vs phone network" (fails if the tunnel shows the same address as the mobile network) and "Phone kill switch" (Always-on VPN + Block connections without VPN).
 - Home + Proton: pick the phone's Proton server from the router's server list (the phone keeps its own Proton key; only the server changes). Status shows the server's name instead of its address.

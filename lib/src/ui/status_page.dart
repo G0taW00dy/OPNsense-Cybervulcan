@@ -11,6 +11,7 @@ import '../core/house_state.dart';
 import '../core/updater.dart';
 import '../net/router_link.dart';
 import '../platform/vpn_modes.dart' show HomeLinkState;
+import 'settings_page.dart' show SubSection;
 import '../platform/vpn_modes_windows.dart' show WindowsSystemVpn;
 import 'bypass_dialog.dart';
 import 'format.dart';
@@ -178,39 +179,49 @@ class _StatusPageState extends State<StatusPage> {
                   _PcModeCard(controller: c),
                 ],
                 const SizedBox(height: 16),
-                LayoutBuilder(builder: (context, box) {
-                  final wide = box.maxWidth > 640;
-                  final cards = [
-                    _TunnelCard(
-                      title: '${c.config.mainLabel} - main',
-                      subtitle: c.config.mainGateway,
-                      gw: s.main,
-                      active: s.exit == ProtonExit.main,
-                    ),
-                    _TunnelCard(
-                      title: '${c.config.backupLabel} - backup',
-                      subtitle: c.config.backupGateway,
-                      gw: s.backup,
-                      active: s.exit == ProtonExit.backup,
-                    ),
-                  ];
-                  return wide
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: cards[0]),
-                            const SizedBox(width: 16),
-                            Expanded(child: cards[1]),
-                          ],
-                        )
-                      : Column(children: [cards[0], const SizedBox(height: 16), cards[1]]);
-                }),
-                const SizedBox(height: 16),
-                _KillSwitchCard(snapshot: s),
-                if (c.config.serverSwitcherEnabled) ...[
+                // v2.3.6: tunnels, kill switch and servers fold away (one line when closed).
+                SubSection(
+                  title: 'Tunnels & servers',
+                  summary: '${c.config.mainLabel} ${s.main?.health.isUp ?? false ? 'up' : 'down'} - '
+                      '${c.config.backupLabel} ${s.backup?.health.isUp ?? false ? 'up' : 'down'} - '
+                      'kill switch ${s.killSwitch.armed == true ? 'armed' : 'check'}',
+                  children: [
                   const SizedBox(height: 16),
-                  ServersCard(key: ValueKey('servers-${c.config.mainWgInstance}-${c.config.backupWgInstance}'), controller: c),
-                ],
+                  LayoutBuilder(builder: (context, box) {
+                    final wide = box.maxWidth > 640;
+                    final cards = [
+                      _TunnelCard(
+                        title: '${c.config.mainLabel} - main',
+                        subtitle: c.config.mainGateway,
+                        gw: s.main,
+                        active: s.exit == ProtonExit.main,
+                      ),
+                      _TunnelCard(
+                        title: '${c.config.backupLabel} - backup',
+                        subtitle: c.config.backupGateway,
+                        gw: s.backup,
+                        active: s.exit == ProtonExit.backup,
+                      ),
+                    ];
+                    return wide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: cards[0]),
+                              const SizedBox(width: 16),
+                              Expanded(child: cards[1]),
+                            ],
+                          )
+                        : Column(children: [cards[0], const SizedBox(height: 16), cards[1]]);
+                  }),
+                  const SizedBox(height: 16),
+                  _KillSwitchCard(snapshot: s),
+                  if (c.config.serverSwitcherEnabled) ...[
+                    const SizedBox(height: 16),
+                    ServersCard(key: ValueKey('servers-${c.config.mainWgInstance}-${c.config.backupWgInstance}'), controller: c),
+                  ],
+                  ],
+                ),
               ],
               const SizedBox(height: 12),
               Center(
@@ -276,23 +287,29 @@ class _HeaderCard extends StatelessWidget {
               ),
           ]),
           const SizedBox(height: 4),
+          // v2.3.6: away in Home + Proton the big title is this phone's own
+          // Proton city (where its internet leaves); the house exit becomes
+          // the small line. At home / other modes: the house exit as before.
           Text(
-            _exitName(snapshot, controller),
+            controller.phoneProtonCity() ?? _exitName(snapshot, controller),
             style: t.displaySmall?.copyWith(fontWeight: FontWeight.w700, color: OpnColors.text, height: 1.05),
           ),
           const SizedBox(height: 8),
-          Text(headline(snapshot, controller.config),
-              style: t.bodyLarge?.copyWith(color: OpnColors.textSoft)),
-          // v2.3.1: in Home + Proton this phone's internet leaves through its
-          // own Proton server, not the house's exit shown above.
-          if (controller.config.mode == 'dual' &&
-              controller.config.protonConfName.isNotEmpty &&
-              controller.homeLink.state == HomeLinkState.connected)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text('This phone: Proton ${controller.protonServerLabel()}',
-                  style: t.bodyMedium?.copyWith(color: OpnColors.glassCyan)),
-            ),
+          // Text kept clear of the volcano drawing on the right.
+          Padding(
+            padding: const EdgeInsets.only(right: 110),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (controller.phoneProtonCity() != null) ...[
+                Text('This phone: Proton ${controller.protonServerLabel()}',
+                    style: t.bodyLarge?.copyWith(color: OpnColors.glassCyan)),
+                const SizedBox(height: 2),
+                Text('House: ${_exitName(snapshot, controller)} - ${headline(snapshot, controller.config)}',
+                    style: t.bodyMedium?.copyWith(color: OpnColors.textSoft)),
+              ] else
+                Text(headline(snapshot, controller.config),
+                    style: t.bodyLarge?.copyWith(color: OpnColors.textSoft)),
+            ]),
+          ),
           if (snapshot.failoverActive && !(snapshot.bypassActive ?? false))
             const Padding(
               padding: EdgeInsets.only(top: 12),
