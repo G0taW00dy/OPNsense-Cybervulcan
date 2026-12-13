@@ -208,36 +208,71 @@ class CybervulcanVpnService : VpnService() {
         emptyList()
     }
 
+    // v2.3.12: the default-network callback of a VPN app follows its own VPN
+    // (which never changes), so it missed Wi-Fi <-> mobile. Watch the real
+    // networks instead (NOT_VPN + INTERNET), and check every minute as well.
     private fun watchNetwork() {
         if (netCallback != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val cm = getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
             private fun later() {
+                underlying = bestUnderlying()
                 handler.removeCallbacks(networkChanged)
                 handler.postDelayed(networkChanged, 1_500)
             }
-            override fun onAvailable(network: Network) {
-                underlying = network
-                later()
+            override fun onAvailable(network: Network) = later()
+            override fun onLost(network: Network) = later()
+            override fun onCapabilitiesChanged(network: Network, nc: android.net.NetworkCapabilities) {
+                val before = underlying
+                underlying = bestUnderlying()
+                if (underlying != before) later()
             }
             override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
-                underlying = network
-                later()
-            }
-            override fun onLost(network: Network) {
-                if (underlying == network) underlying = null
-                later()
+                if (network == underlying) later()
             }
         }
         try {
-            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb)
+            val req = android.net.NetworkRequest.Builder()
+                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            cm.registerNetworkCallback(req, cb)
             netCallback = cb
         } catch (e: Exception) {
-            // Not fatal: the Go watchdog rebinds a stuck tunnel by itself.
+            // Not fatal: the minute check below still switches.
         }
+        underlying = bestUnderlying()
+        handler.removeCallbacks(minuteCheck)
+        handler.postDelayed(minuteCheck, 60_000)
+    }
+
+    private val minuteCheck: Runnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            underlying = bestUnderlying()
+            probeHome()
+            handler.postDelayed(this, 60_000)
+        }
+    }
+
+    /** The phone's real network: Wi-Fi first, else mobile (never this VPN). */
+    private fun bestUnderlying(): Network? {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        var cell: Network? = null
+        for (n in cm.allNetworks) {
+            val nc = cm.getNetworkCapabilities(n) ?: continue
+            if (!nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) continue
+            if (!nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+            if (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) return n
+            if (cell == null) cell = n
+        }
+        return cell
     }
 
     private fun unwatchNetwork() {
         handler.removeCallbacks(networkChanged)
+        handler.removeCallbacks(minuteCheck)
         netCallback?.let {
             try {
                 getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it)

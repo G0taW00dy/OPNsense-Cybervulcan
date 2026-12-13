@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.12 (pre-release)
+- Fix: the service didn't hear Wi-Fi <-> mobile changes while the app was closed (the callback it used follows the VPN itself). It now watches the phone's real networks, and also checks once a minute.
+
 ## 2.3.11 (pre-release)
 - The service's home check now starts first on a network change (the tunnel rebind runs in the background), and the notification shows "network changed ..., checking" so each step can be seen.
 
