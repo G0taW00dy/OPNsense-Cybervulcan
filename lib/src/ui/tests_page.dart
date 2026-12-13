@@ -261,7 +261,8 @@ class _TestsPageState extends State<TestsPage> {
   bool get _appOutsideVpn =>
       Platform.isAndroid &&
       (c.config.mode == 'dual' || c.config.mode == 'everything') &&
-      c.homeLink.state == HomeLinkState.connected;
+      c.homeLink.state == HomeLinkState.connected &&
+      c.homeLink.mode != 'athome'; // v2.3.6: at home nothing goes through the phone's tunnels
 
   Future<void> _runOne(SecurityTest t, [TestEnv? env]) async {
     // v2.3.5: in Home + Proton / Everything the app is outside its own VPN,
