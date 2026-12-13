@@ -67,6 +67,7 @@ class VpnChannel(private val activity: Activity, messenger: BinaryMessenger) {
                     call.argument<Map<String, Any?>>("split")?.let { cfg.put("split", JSONObject(it)) }
                     // v2.3.1: "home" carrying all apps, internet straight out.
                     if (call.argument<Boolean>("direct") == true) cfg.put("direct", true)
+                    call.argument<String>("homeProbe")?.let { cfg.put("homeProbe", it) }
                     if (VpnService.prepare(activity) != null) {
                         result.error("vpn_not_allowed", "Allow Cybervulcan's VPN first.", null)
                     } else {

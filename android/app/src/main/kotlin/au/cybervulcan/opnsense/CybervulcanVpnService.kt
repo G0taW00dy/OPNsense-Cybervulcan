@@ -48,6 +48,8 @@ class CybervulcanVpnService : VpnService() {
         private const val NOTIFICATION_ID = 7301
         private const val PREFS = "cybervulcan_vpn"
         private const val KEY_LAST_CONFIG = "last_config"
+        // v2.3.7: the chosen (away) settings, kept while "athome" runs.
+        private const val KEY_AWAY_CONFIG = "away_config"
 
         // Interface address. The netstack accepts any destination, so this
         // only has to be a private address unlikely to be a real LAN.
@@ -109,7 +111,53 @@ class CybervulcanVpnService : VpnService() {
             // Older library without the call: the Go watchdog still rebinds.
         }
         VpnChannel.notifyNetworkChanged()
+        probeHome()
     }
+
+    // v2.3.7: home/away switch done here, so it happens within seconds of a
+    // network change even with the app in the background. The service's own
+    // sockets bypass its VPN, so on the home Wi-Fi the router answers directly.
+    private val probeExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun probeHome() {
+        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val away = prefs.getString(KEY_AWAY_CONFIG, null) ?: return
+        val awayCfg = try { JSONObject(away) } catch (e: Exception) { return }
+        val probe = awayCfg.optString("homeProbe", "")
+        val awayMode = awayCfg.optString("mode", "home")
+        if (probe.isEmpty() || awayMode == "app") return
+        val host = probe.substringBeforeLast(':')
+        val port = probe.substringAfterLast(':').toIntOrNull() ?: 443
+        probeExec.execute {
+            val home = try {
+                java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), 1_500) }
+                true
+            } catch (e: Exception) {
+                false
+            }
+            handler.post {
+                if (!running) return@post
+                val wantMode = if (home) "athome" else awayMode
+                if (wantMode == mode) return@post
+                val want = if (home) atHomeConfig(awayCfg) else away
+                val err = startVpn(want)
+                if (err != null) lastError = err
+            }
+        }
+    }
+
+    private fun atHomeConfig(awayCfg: JSONObject): String = JSONObject(awayCfg.toString())
+        .put("mode", "athome")
+        .put("routes", JSONArray(listOf("0.0.0.0/0", "::/0")))
+        .put("allowed", JSONArray(listOf("0.0.0.0/32")))
+        .put("direct", true)
+        .put("dns", "")
+        .put(
+            "split",
+            JSONObject().put("homeSuffixes", JSONArray()).put("homeDns", "")
+                .put("upstream", JSONArray()).put("upstreamVia", ""),
+        )
+        .toString()
 
     /** DNS servers of the phone's own network (this app is outside the VPN). */
     private fun networkDns(): List<String> = try {
@@ -181,12 +229,17 @@ class CybervulcanVpnService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        prefs.edit().putString(KEY_LAST_CONFIG, config).apply()
+        // v2.3.7: remember the chosen settings; "athome" is only a state, so an
+        // Always-on restart away from home never comes back carrying nothing.
+        val isAtHome = try { JSONObject(config).optString("mode") == "athome" } catch (e: Exception) { false }
+        if (!isAtHome) prefs.edit().putString(KEY_LAST_CONFIG, config).putString(KEY_AWAY_CONFIG, config).apply()
         val err = startVpn(config)
         if (err != null) {
             lastError = err
             stopVpn()
             stopSelf()
+        } else {
+            handler.postDelayed({ probeHome() }, 1_000)
         }
         return START_NOT_STICKY
     }

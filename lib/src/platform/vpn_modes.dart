@@ -21,6 +21,7 @@ class SystemVpnRequest {
     this.config,
     this.split,
     this.direct = false,
+    this.homeProbe,
   });
 
   /// From [AppConfig]: routes, allowed destinations and DNS for its mode.
@@ -34,7 +35,19 @@ class SystemVpnRequest {
         // v2.3 split DNS: Android only (the Windows adapter keeps its own DNS).
         split: Platform.isAndroid ? systemVpnSplit(cfg) : null,
         direct: Platform.isAndroid && systemVpnDirect(cfg),
+        homeProbe: Platform.isAndroid ? _homeProbe(cfg) : null,
       );
+
+  /// v2.3.7: the router's LAN address + web port; the Android VPN service
+  /// itself tries it on every network change to switch home/away at once,
+  /// even while the app is in the background.
+  static String? _homeProbe(AppConfig cfg) {
+    final ip = cfg.routerTunnelIp;
+    if (ip == null) return null;
+    final u = Uri.tryParse(cfg.baseUrl);
+    final port = (u != null && u.hasPort) ? u.port : 443;
+    return '$ip:$port';
+  }
 
   /// v2.3.4 (Android, at home): the VPN stays up - so Always-on VPN and
   /// "Block connections without VPN" never cut the phone off - but carries
@@ -67,6 +80,9 @@ class SystemVpnRequest {
   /// v2.3.1: the internet part goes straight out (remote_modes.dart systemVpnDirect).
   final bool direct;
 
+  /// v2.3.7: router address the Android service probes to detect home.
+  final String? homeProbe;
+
   Map<String, Object?> toArgs() => {
         'mode': mode,
         'routes': routes,
@@ -76,6 +92,7 @@ class SystemVpnRequest {
         'transport': transport,
         if (split != null) 'split': split,
         if (direct) 'direct': true,
+        if (homeProbe != null) 'homeProbe': homeProbe,
       };
 
   /// Same request? (restart only when something changed)
@@ -423,7 +440,8 @@ class HomeLink {
         cfg.mode != 'app' &&
         remoteModeProblems(cfg).isEmpty) {
       _holdSince = null;
-      await _protonOff();
+      // v2.3.7: the Proton tunnel stays up (idle) at home, so the Android
+      // service can switch straight back to Home + Proton when leaving.
       final req = SystemVpnRequest.atHome();
       if (req.signature != _runningSig) {
         try {

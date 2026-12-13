@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.7 (pre-release)
+- Home/away switch-over now happens inside the Android VPN service: on every network change it checks whether the router answers directly and switches to "At home - all direct" or back to the chosen mode within seconds, even with the app in the background (2.3.6 still waited for the app).
+- Home + Proton: the Proton tunnel stays up (idle) at home so leaving switches straight back.
+- An Always-on VPN restart always comes back with the chosen mode, never with the at-home state.
+
 ## 2.3.6 (pre-release)
 - Faster switch-over (Android): when the phone changes network (Wi-Fi <-> mobile) the app checks for the router straight away instead of waiting for the next polls, so "At home - all direct" and back happen in seconds.
 - Keep lag low is now adaptive in Home + Proton: the app pings through the Proton tunnel and tightens the buffers further while the ping climbs, then relaxes when it is calm.
