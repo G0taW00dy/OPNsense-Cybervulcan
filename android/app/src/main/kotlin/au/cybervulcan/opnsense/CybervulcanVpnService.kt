@@ -203,6 +203,7 @@ class CybervulcanVpnService : VpnService() {
                 when (newMode) {
                     "everything" -> "Cybervulcan - everything via home"
                     "dual" -> "Cybervulcan - home + Proton"
+                    "athome" -> "Cybervulcan - at home (all direct)"
                     else -> "Cybervulcan - home devices"
                 }
             )

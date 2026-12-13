@@ -26,6 +26,7 @@ const remoteModeLabels = {
 String homeLinkLabel(String mode) => switch (mode) {
       'everything' => 'Everything',
       'dual' => 'Home + Proton',
+      'athome' => 'At home - all direct',
       _ => 'Home devices',
     };
 

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.4 (pre-release)
+- At home (Android): once the app finds the router directly, the phone VPN stays on but carries nothing - every app goes straight out on the home Wi-Fi and HA is reached locally. Always-on VPN and "Block connections without VPN" no longer cut the phone off at home. Leaving home switches back to the chosen mode by itself.
+
 ## 2.3.3 (pre-release)
 - Fix: "Carry all apps" in Home devices only blocked the internet (the setting didn't reach the VPN service).
 

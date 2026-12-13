@@ -35,6 +35,18 @@ class SystemVpnRequest {
         direct: Platform.isAndroid && systemVpnDirect(cfg),
       );
 
+  /// v2.3.4 (Android, at home): the VPN stays up - so Always-on VPN and
+  /// "Block connections without VPN" never cut the phone off - but carries
+  /// nothing: every app goes straight out on the home Wi-Fi, DNS from the
+  /// Wi-Fi (the router). Leaving home switches back to the chosen mode.
+  factory SystemVpnRequest.atHome() => const SystemVpnRequest(
+        mode: 'athome',
+        routes: ['0.0.0.0/0', '::/0'],
+        allowed: ['0.0.0.0/32'], // matches nothing: no destination uses the tunnel
+        split: {'homeSuffixes': <String>[], 'homeDns': '', 'upstream': <String>[], 'upstreamVia': ''},
+        direct: true,
+      );
+
   /// The settings this request came from (Windows needs the endpoint and
   /// router address for its adapter routes). Not part of [toArgs].
   final AppConfig? config;
@@ -369,6 +381,33 @@ class HomeLink {
     final home = link != null && link.connected && !link.remote;
     _homeSeen = home ? _homeSeen + 1 : 0;
     final action = systemVpnAction(cfg, link, homeSeen: _homeSeen);
+    // v2.3.4: at home (confirmed) the Android VPN goes "carry nothing"
+    // instead of off, so Always-on / Block connections keep working.
+    if (action == VpnAction.stop &&
+        home &&
+        Platform.isAndroid &&
+        cfg.remoteEnabled &&
+        cfg.mode != 'app' &&
+        remoteModeProblems(cfg).isEmpty) {
+      _holdSince = null;
+      await _protonOff();
+      final req = SystemVpnRequest.atHome();
+      if (req.signature != _runningSig) {
+        try {
+          await vpn.start(req);
+          _runningSig = req.signature;
+        } on SystemVpnException catch (e) {
+          _runningSig = null;
+          state = HomeLinkState.error;
+          error = e.message;
+          return;
+        }
+      }
+      mode = 'athome';
+      state = HomeLinkState.connected;
+      error = null;
+      return;
+    }
     if (action == VpnAction.stop) {
       _holdSince = null;
       if (_runningSig != null || state != HomeLinkState.off) {
