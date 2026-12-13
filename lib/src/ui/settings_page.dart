@@ -864,8 +864,19 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsSection(
         icon: Icons.speed,
         title: 'Speed & lag control',
-        summary: 'Shaper limits and presets',
-        children: [ShaperPanel(controller: c)],
+        summary: 'Shaper limits and presets${_cfg.lowLag ? ' - this $deviceNoun: keep lag low' : ''}',
+        children: [
+          SubSection(title: 'This $deviceNoun (mobile)', summary: _cfg.lowLag ? 'Keep lag low: on' : 'Keep lag low: off', children: [
+            _switch('Keep lag low', _cfg.lowLag, (v) => _set(_cfg.copyWith(lowLag: v)),
+                subtitle: 'Smaller buffers in this $deviceNoun\'s tunnels: less lag while something downloads, '
+                    'a little less top speed on far servers.',
+                help: 'Through the phone\'s own tunnels (Home + Proton, Everything) a big download or upload '
+                    'could fill the mobile network\'s queue, so calls and games lagged. This keeps less data in '
+                    'flight per connection. Applies to connections opened after you save. Test with a speed test '
+                    '(loaded ping) with it on and off.'),
+          ]),
+          SubSection(title: 'Router shaper', initiallyExpanded: true, children: [ShaperPanel(controller: c)]),
+        ],
       ),
 
       // 3 ------------------------------------------------- bypass & device

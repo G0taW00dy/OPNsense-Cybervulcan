@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.5 (pre-release)
+- Tests in Home + Proton / Everything (Android): the leak checks now run through the phone's own tunnel (Proton or home, with that path's DNS), so they show what other apps get. New checks: "Tunnel vs phone network" (fails if the tunnel shows the same address as the mobile network) and "Phone kill switch" (Always-on VPN + Block connections without VPN).
+- Home + Proton: pick the phone's Proton server from the router's server list (the phone keeps its own Proton key; only the server changes). Status shows the server's name instead of its address.
+- Speed & lag control > This phone: "Keep lag low" - smaller TCP buffers in this device's tunnels, so a download or upload no longer fills the mobile network's queue. Off by default; compare with a speed test.
+
 ## 2.3.4 (pre-release)
 - At home (Android): once the app finds the router directly, the phone VPN stays on but carries nothing - every app goes straight out on the home Wi-Fi and HA is reached locally. Always-on VPN and "Block connections without VPN" no longer cut the phone off at home. Leaving home switches back to the chosen mode by itself.
 

@@ -225,6 +225,7 @@ class CybervulcanController extends ChangeNotifier {
     _creds = await secrets.read();
     await _loadWireGuard();
     homeLink.startProton = _startProton;
+    _applyLowLag();
     homeLink.stopProton = () async {
       if (link.tunnel case final NativeTunnel t) t.protonDown();
     };
@@ -1833,6 +1834,7 @@ class CybervulcanController extends ChangeNotifier {
     final listTurnedOn = !config.serverListOnRouter && cfg.serverListOnRouter;
     config = cfg;
     await prefs.saveConfig(cfg);
+    _applyLowLag();
     if (credentials != null) {
       await secrets.write(credentials);
       _creds = credentials;
@@ -1868,6 +1870,49 @@ class CybervulcanController extends ChangeNotifier {
     await secrets.writeProtonConf(text);
     await saveSettings(config.copyWith(protonConfName: '${c.endpointHost}:${c.endpointPort ?? 51820}'));
     return null;
+  }
+
+  /// v2.3.5: moves this phone's Proton tunnel to [server] from the router's
+  /// server list. Only the server part changes (its address and public
+  /// key); the phone keeps its own Proton private key. Null = done.
+  Future<String?> setProtonServer(ProtonServer server) async {
+    final text = await secrets.readProtonConf();
+    if (text == null || text.trim().isEmpty) return 'Add your Proton WireGuard config first.';
+    final lines = text.split('\n');
+    var inPeer = false;
+    final out = <String>[];
+    for (final l in lines) {
+      final t = l.trim();
+      if (t.startsWith('[')) inPeer = t.toLowerCase() == '[peer]';
+      final key = t.split('=').first.trim().toLowerCase();
+      if (inPeer && key == 'publickey') {
+        out.add('PublicKey = ${server.publicKey}');
+      } else if (inPeer && key == 'endpoint') {
+        out.add('Endpoint = ${server.entryIp}:${server.port}');
+      } else {
+        out.add(l);
+      }
+    }
+    final err = await saveProtonConf(out.join('\n'));
+    if (err != null) return err;
+    await homeLink.restartProton();
+    unawaited(refresh());
+    return null;
+  }
+
+  /// v2.3.5: the router-list name of this phone's Proton server (e.g.
+  /// "SG#82 - Singapore"), or the endpoint when it isn't in the list.
+  String protonServerLabel() {
+    final host = config.protonConfName.split(':').first;
+    for (final s in cachedServers()) {
+      if (s.entryIp == host) return s.city == null || s.city!.isEmpty ? s.name : '${s.name} - ${s.city}';
+    }
+    return config.protonConfName;
+  }
+
+  /// v2.3.5 "Keep lag low" (Speed & lag control > This phone).
+  void _applyLowLag() {
+    if (link.tunnel case final NativeTunnel t) t.setLowLag(config.lowLag);
   }
 
   Future<String?> _startProton() async {

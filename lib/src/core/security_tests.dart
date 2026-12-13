@@ -125,6 +125,22 @@ class TestEnv {
   final bool atHome;
 
   QuickTests get quick => QuickTests(web);
+
+  /// v2.3.5: the same environment with another HTTP path (e.g. through the
+  /// phone's own tunnel) and what that path should show.
+  TestEnv withWeb(http.Client other, {ExpectedPath? expected}) => TestEnv(
+        config: config,
+        web: other,
+        client: client,
+        snapshot: snapshot,
+        deviceIp: deviceIp,
+        expected: expected ?? this.expected,
+        target: target,
+        route: route,
+        atHome: atHome,
+        vpnCountries: vpnCountries,
+        otherConnections: otherConnections,
+      );
 }
 
 typedef TestRunner = Future<SecurityTestResult> Function(TestEnv env);

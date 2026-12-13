@@ -86,6 +86,7 @@ class AppConfig {
     this.protonConfName = '',
     this.homeAllTraffic = false,
     this.encryptedDns = true,
+    this.lowLag = false,
     this.vpnProvider = '',
     this.mainKeyExpiry = '',
     this.backupKeyExpiry = '',
@@ -275,6 +276,9 @@ class AppConfig {
   /// v2.3.1 "Home devices only": other names are looked up encrypted
   /// (DNS-over-TLS to Quad9) instead of with the phone network's DNS.
   final bool encryptedDns;
+
+  /// v2.3.5 "Keep lag low": smaller TCP buffers in this device's tunnels.
+  final bool lowLag;
 
   /// VPN provider profile for the server switcher: `proton`, `mullvad` or `other` (empty = guess from [vpnName]).
   final String vpnProvider;
@@ -502,6 +506,7 @@ class AppConfig {
     String? protonConfName,
     bool? homeAllTraffic,
     bool? encryptedDns,
+    bool? lowLag,
     String? vpnProvider,
     String? mainKeyExpiry,
     String? backupKeyExpiry,
@@ -585,6 +590,7 @@ class AppConfig {
         protonConfName: protonConfName ?? this.protonConfName,
         homeAllTraffic: homeAllTraffic ?? this.homeAllTraffic,
         encryptedDns: encryptedDns ?? this.encryptedDns,
+        lowLag: lowLag ?? this.lowLag,
         vpnProvider: vpnProvider ?? this.vpnProvider,
         mainKeyExpiry: mainKeyExpiry ?? this.mainKeyExpiry,
         backupKeyExpiry: backupKeyExpiry ?? this.backupKeyExpiry,
@@ -669,6 +675,7 @@ class AppConfig {
         'protonConfName': protonConfName,
         'homeAllTraffic': homeAllTraffic,
         'encryptedDns': encryptedDns,
+        'lowLag': lowLag,
         'vpnProvider': vpnProvider,
         'mainKeyExpiry': mainKeyExpiry,
         'backupKeyExpiry': backupKeyExpiry,
@@ -805,6 +812,7 @@ class AppConfig {
       protonConfName: s('protonConfName', d.protonConfName),
       homeAllTraffic: b('homeAllTraffic', d.homeAllTraffic),
       encryptedDns: b('encryptedDns', d.encryptedDns),
+      lowLag: b('lowLag', d.lowLag),
       vpnProvider: s('vpnProvider', d.vpnProvider),
       mainKeyExpiry: s('mainKeyExpiry', d.mainKeyExpiry),
       backupKeyExpiry: s('backupKeyExpiry', d.backupKeyExpiry),

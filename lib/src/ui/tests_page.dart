@@ -11,7 +11,9 @@ import '../core/network_map.dart';
 import '../core/pc_mode.dart';
 import '../core/quick_tests.dart';
 import '../core/router_server_list.dart';
+import '../core/remote_modes.dart' show protonDnsServer, systemVpnDns;
 import '../core/security_tests.dart';
+import '../net/native_http.dart';
 import '../platform/vpn_modes.dart';
 import 'theme.dart';
 
@@ -24,6 +26,15 @@ class TestsPage extends StatefulWidget {
   @override
   State<TestsPage> createState() => _TestsPageState();
 }
+
+/// v2.3.5: checks added by the run itself in Home + Proton / Everything
+/// (see _tunnelChecks); their "run again" re-runs everything.
+Future<SecurityTestResult> _rerunAll(TestEnv env) async => throw StateError('run all');
+
+const _extraTests = [
+  SecurityTest('tunnel_vs_phone', 'Tunnel vs phone network', TestGroup.leaks, _rerunAll, external: true),
+  SecurityTest('always_on', 'Phone kill switch', TestGroup.leaks, _rerunAll),
+];
 
 class _TestsPageState extends State<TestsPage> {
   final _http = http.Client();
@@ -162,6 +173,7 @@ class _TestsPageState extends State<TestsPage> {
     try {
       await c.refresh();
       env = await _env();
+      _tunnelEnv = _appOutsideVpn ? _throughTunnel(env) : null;
     } on Object {
       if (mounted) setState(_running.clear);
       rethrow;
@@ -178,12 +190,70 @@ class _TestsPageState extends State<TestsPage> {
         }
       }(),
     ]);
+    if (_tunnelEnv != null) await _tunnelChecks(env, _tunnelEnv!);
     await _runOne(allSecurityTests.firstWhere((t) => t.id == 'bufferbloat'), env);
     final run = TestRun(DateTime.now(), securityScore(_results.values.toList(), securityTestWeights),
-        [for (final t in allSecurityTests) ?_results[t.id]]);
+        [for (final t in [...allSecurityTests, ..._extraTests]) ?_results[t.id]]);
     _history = [run, ..._history].take(testHistoryMax).toList();
     await c.prefs.setString(testHistoryKey, encodeHistory(_history));
     if (mounted) setState(() => _lastRun = run.at);
+  }
+
+  TestEnv? _tunnelEnv;
+
+  /// The test environment through the phone's own tunnel: Proton (with
+  /// Proton's DNS) in Home + Proton, the home tunnel (with the house DNS) in
+  /// Everything.
+  TestEnv _throughTunnel(TestEnv env) {
+    final dual = c.config.mode == 'dual';
+    final dns = dual ? protonDnsServer : (systemVpnDns(c.config) ?? c.config.routerTunnelIp ?? '');
+    return env.withWeb(NativeHttpClient(via: dual ? 'proton' : 'home', dns: dns), expected: ExpectedPath.vpn);
+  }
+
+  /// v2.3.5: tunnel vs the phone's own network, and Android's kill switch.
+  Future<void> _tunnelChecks(TestEnv bare, TestEnv tunnel) async {
+    String? tun, raw;
+    try {
+      tun = await tunnel.quick.publicIp();
+    } on Object {
+      tun = null;
+    }
+    try {
+      raw = await bare.quick.publicIp();
+    } on Object {
+      raw = null;
+    }
+    final differ = tun != null && raw != null && tun != raw;
+    final (alwaysOn, lockdown) = await AndroidSystemVpn().alwaysOn();
+    if (!mounted) return;
+    setState(() {
+      _results['tunnel_vs_phone'] = SecurityTestResult(
+        id: 'tunnel_vs_phone',
+        title: 'Tunnel vs phone network',
+        group: TestGroup.leaks,
+        external: true,
+        status: tun == null || raw == null ? TestStatus.warn : (differ ? TestStatus.pass : TestStatus.fail),
+        summary: tun == null || raw == null
+            ? 'Could not reach both paths to compare.'
+            : differ
+                ? 'Apps leave through the tunnel ($tun), not the mobile network ($raw).'
+                : 'The tunnel shows the same address as the mobile network ($raw) - traffic is going around it.',
+      );
+      _results['always_on'] = SecurityTestResult(
+        id: 'always_on',
+        title: 'Phone kill switch',
+        group: TestGroup.leaks,
+        status: alwaysOn == null
+            ? TestStatus.info
+            : (alwaysOn && (lockdown ?? false) ? TestStatus.pass : TestStatus.warn),
+        summary: alwaysOn == null
+            ? 'Android didn\'t say (needs Android 10+ and the VPN running).'
+            : alwaysOn && (lockdown ?? false)
+                ? 'Always-on VPN and "Block connections without VPN" are on.'
+                : 'Turn on Always-on VPN${(lockdown ?? false) ? '' : ' and "Block connections without VPN"'} for Cybervulcan, '
+                    'or apps go around the VPN whenever it is down.',
+      );
+    });
   }
 
   /// v2.3.1: in Home + Proton / Everything this app is left out of its own
@@ -194,22 +264,23 @@ class _TestsPageState extends State<TestsPage> {
       c.homeLink.state == HomeLinkState.connected;
 
   Future<void> _runOne(SecurityTest t, [TestEnv? env]) async {
-    if (t.external && t.id != 'bufferbloat' && _appOutsideVpn) {
-      setState(() => _results[t.id] = SecurityTestResult(
-            id: t.id,
-            title: t.title,
-            group: t.group,
-            status: TestStatus.skip,
-            external: true,
-            summary: 'Can\'t judge from the app in this mode (the app goes around its own VPN) - '
-                'check ipleak.net in your browser.',
-          ));
-      setState(() => _running.remove(t.id)); // v2.3.1: no spinner left behind
-      return;
-    }
-    final e = env ?? await _env();
+    // v2.3.5: in Home + Proton / Everything the app is outside its own VPN,
+    // so the outside leak checks run through the tunnel the VPN uses.
+    final viaTunnel = t.external && t.id != 'bufferbloat' && _tunnelEnv != null;
+    final e = viaTunnel ? _tunnelEnv! : (env ?? await _env());
     if (mounted) setState(() => _running.add(t.id));
-    final r = await runSecurityTest(t, e);
+    var r = await runSecurityTest(t, e);
+    if (viaTunnel) {
+      r = SecurityTestResult(
+        id: r.id,
+        title: r.title,
+        group: r.group,
+        status: r.status,
+        external: r.external,
+        summary: 'Through the phone\'s tunnel: ${r.summary}',
+        details: r.details,
+      );
+    }
     if (!mounted) return;
     setState(() {
       _results[t.id] = r;
@@ -231,7 +302,7 @@ class _TestsPageState extends State<TestsPage> {
     final t = Theme.of(context).textTheme;
     final cfg = c.config;
     final busy = _running.isNotEmpty;
-    final current = TestRun(_lastRun ?? DateTime.now(), _score, [for (final x in allSecurityTests) ?_results[x.id]]);
+    final current = TestRun(_lastRun ?? DateTime.now(), _score, [for (final x in [...allSecurityTests, ..._extraTests]) ?_results[x.id]]);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -262,12 +333,15 @@ class _TestsPageState extends State<TestsPage> {
           const SizedBox(height: 8),
           Card(
             child: Column(children: [
-              for (final test in allSecurityTests.where((x) => x.group == g))
+              for (final test in [
+                ...allSecurityTests,
+                ..._extraTests.where((x) => _results.containsKey(x.id)),
+              ].where((x) => x.group == g))
                 _TestTile(
                   test: test,
                   result: _results[test.id],
                   running: _running.contains(test.id),
-                  onRun: busy ? null : () => _runOne(test),
+                  onRun: busy ? null : () => _extraTests.contains(test) ? _runAll() : _runOne(test),
                 ),
             ]),
           ),

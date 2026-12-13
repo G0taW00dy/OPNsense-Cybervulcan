@@ -239,6 +239,9 @@ func Start(c Config) (*Tunnel, error) {
 		return nil, fmt.Errorf("wireguard up: %w", err)
 	}
 	t.dev, t.tnet = dev, tnet
+	if LowLag.Load() {
+		applyLowLag(tnet, true)
+	}
 	if !noForwarder {
 		fwd, err := forward.Start(token, t.dial, t.setErr)
 		if err != nil {

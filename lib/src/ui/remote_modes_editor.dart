@@ -220,7 +220,7 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
       if (mode == 'dual') ...[
         if (cfg.protonConfName.isNotEmpty && !_protonReplace)
           Row(children: [
-            Expanded(child: InfoLine('Proton server ${cfg.protonConfName}')),
+            Expanded(child: InfoLine('Proton server ${widget.controller.protonServerLabel()}')),
             TextButton(onPressed: () => setState(() => _protonReplace = true), child: const Text('Replace')),
             TextButton(onPressed: _protonBusy ? null : () => _saveProton(remove: true), child: const Text('Remove')),
           ])
@@ -249,6 +249,34 @@ class _RemoteModesEditorState extends State<RemoteModesEditor> {
             if (_protonReplace)
               TextButton(onPressed: () => setState(() => _protonReplace = false), child: const Text('Cancel')),
           ]),
+        ],
+        // v2.3.5: pick this phone's server from the router's list (the phone
+        // keeps its own Proton key; only the server changes).
+        if (cfg.protonConfName.isNotEmpty && widget.controller.cachedServers().isNotEmpty) ...[
+          Text('Phone server (from the router\'s list)', style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 4),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final sv in widget.controller.cachedServers())
+              ChoiceChip(
+                label: Text(sv.city == null || sv.city!.isEmpty ? sv.name : '${sv.city} ${sv.name}'),
+                selected: cfg.protonConfName.split(':').first == sv.entryIp,
+                onSelected: _protonBusy
+                    ? null
+                    : (_) async {
+                        setState(() => _protonBusy = true);
+                        final err = await widget.controller.setProtonServer(sv);
+                        if (!mounted) return;
+                        setState(() {
+                          _protonBusy = false;
+                          _protonMsg = err ?? 'Phone now uses ${sv.name}.';
+                        });
+                        if (err == null) {
+                          widget.onChanged(widget.config.copyWith(protonConfName: widget.controller.config.protonConfName));
+                        }
+                      },
+              ),
+          ]),
+          const SizedBox(height: 8),
         ],
         if (_protonMsg != null) Text(_protonMsg!, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 8),

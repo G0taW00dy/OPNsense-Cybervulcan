@@ -255,6 +255,17 @@ class AndroidSystemVpn implements SystemVpn {
   /// v2.1.22: whether the last [prepare] was refused without the consent
   /// screen showing - Android does that when another app (the VPN
   /// provider's) is set as the Always-on VPN.
+  /// v2.3.5: (Always-on VPN, Block connections without VPN) for this app's
+  /// running VPN, or (null, null) when unknown (not running / Android < 10).
+  Future<(bool?, bool?)> alwaysOn() async {
+    try {
+      final m = await _ch.invokeMapMethod<String, Object?>('alwaysOn') ?? const {};
+      return (m['alwaysOn'] as bool?, m['lockdown'] as bool?);
+    } on Object {
+      return (null, null);
+    }
+  }
+
   Future<bool> lastRefusalSilent() async {
     try {
       return await _ch.invokeMethod<bool>('lastRefusalSilent') ?? false;
@@ -316,6 +327,14 @@ class HomeLink {
   Future<String?> Function()? startProton;
   Future<void> Function()? stopProton;
   bool _protonUp = false;
+
+  /// v2.3.5: drop the Proton tunnel so the next check brings it up again
+  /// with the saved config (after the phone's server was changed).
+  Future<void> restartProton() async {
+    if (!_protonUp) return;
+    await _protonOff();
+    _runningSig = null;
+  }
 
   Future<void> _protonOff() async {
     if (!_protonUp) return;

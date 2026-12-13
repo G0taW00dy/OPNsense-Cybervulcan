@@ -64,6 +64,7 @@ class VpnChannel(private val activity: Activity, messenger: BinaryMessenger) {
                 }
                 "status" -> result.success(status())
                 "lastRefusalSilent" -> result.success(lastRefusalSilent)
+                "alwaysOn" -> result.success(CybervulcanVpnService.alwaysOnState())
                 "openVpnSettings" -> {
                     try {
                         activity.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS))

@@ -65,6 +65,18 @@ class CybervulcanVpnService : VpnService() {
         var mode = ""
             private set
 
+        // v2.3.5: the running service, for its Always-on / lockdown state.
+        @Volatile
+        var instance: CybervulcanVpnService? = null
+            private set
+
+        /** {alwaysOn, lockdown} of the running VPN (Android 10+), or empty. */
+        fun alwaysOnState(): Map<String, Boolean> {
+            val s = instance ?: return emptyMap()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyMap()
+            return mapOf("alwaysOn" to s.isAlwaysOn, "lockdown" to s.isLockdownEnabled)
+        }
+
         @Volatile
         var lastError: String? = null
             private set
@@ -303,7 +315,13 @@ class CybervulcanVpnService : VpnService() {
         super.onRevoke()
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
+
     override fun onDestroy() {
+        if (instance === this) instance = null
         if (running) stopVpn()
         super.onDestroy()
     }

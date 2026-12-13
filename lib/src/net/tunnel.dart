@@ -205,6 +205,20 @@ class NativeTunnel implements AppTunnel {
 
   void protonDown() => _lib.lookupFunction<_VoidC, _VoidD>('cvwg_proton_down')();
 
+  /// v2.3.5 "Keep lag low": smaller TCP buffers in the tunnels (running and
+  /// new ones). False = the native side could not apply it.
+  bool setLowLag(bool on) {
+    final arg = jsonEncode({'lowLag': on}).toNativeUtf8();
+    try {
+      final j = jsonDecode(_take(_lib.lookupFunction<_UpFn, _UpFn>('cvwg_set_options')(arg)));
+      return j is Map && j['ok'] == true;
+    } on Object {
+      return false;
+    } finally {
+      malloc.free(arg);
+    }
+  }
+
   /// The Proton tunnel's status (same fields as [status]).
   TunnelStatus protonStatus() {
     try {

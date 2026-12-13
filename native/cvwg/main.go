@@ -13,6 +13,8 @@
 //	char* cvwg_proton_status(void);
 //	void  cvwg_proton_down(void);
 //	char* cvwg_network_changed(const char* json); // {"dns":[...]}: rebind tunnels, follow the network's DNS
+//	char* cvwg_fetch(const char* json);           // HTTP through proton/home/direct (security tests)
+//	char* cvwg_set_options(const char* json);     // {"lowLag":bool}
 //	char* cvwg_verify_file(const char* pubKey, const char* path, const char* minisig);
 //	                                         // "" when valid, else the reason
 //
@@ -35,7 +37,7 @@ import (
 )
 
 // Version is reported to the app (and shown in its diagnostics).
-const Version = "cvwg 1.2.1"
+const Version = "cvwg 1.3.0"
 
 var (
 	mu      sync.Mutex
@@ -134,6 +136,16 @@ func cvwg_proton_down() {
 		proton.Close()
 		proton = nil
 	}
+}
+
+//export cvwg_fetch
+func cvwg_fetch(reqJSON *C.char) *C.char {
+	return C.CString(fetchJSON(C.GoString(reqJSON)))
+}
+
+//export cvwg_set_options
+func cvwg_set_options(optsJSON *C.char) *C.char {
+	return C.CString(setOptionsJSON(C.GoString(optsJSON)))
 }
 
 //export cvwg_network_changed
