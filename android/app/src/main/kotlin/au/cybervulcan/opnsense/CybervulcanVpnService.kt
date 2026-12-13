@@ -103,15 +103,23 @@ class CybervulcanVpnService : VpnService() {
     // v2.3: re-open the tunnels' sockets when the phone changes network (tower,
     // Wi-Fi <-> mobile) and let split DNS follow the new network's DNS.
     private var netCallback: ConnectivityManager.NetworkCallback? = null
+    // v2.3.11: the home check is scheduled first and the native rebind runs
+    // off the main thread, so a slow rebind can't hold the switch-over up.
+    private val nativeExec = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val networkChanged = Runnable {
         if (!running) return@Runnable
-        try {
-            CvNative.networkChanged(JSONObject().put("dns", JSONArray(networkDns())).toString())
-        } catch (e: Throwable) {
-            // Older library without the call: the Go watchdog still rebinds.
-        }
-        VpnChannel.notifyNetworkChanged()
+        lastProbe = "network changed ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}, checking"
+        notifyStatus(lastTransportUp ?: false)
         probeSoon()
+        VpnChannel.notifyNetworkChanged()
+        val dns = try { JSONArray(networkDns()) } catch (e: Throwable) { JSONArray() }
+        nativeExec.execute {
+            try {
+                CvNative.networkChanged(JSONObject().put("dns", dns).toString())
+            } catch (e: Throwable) {
+                // Older library without the call: the Go watchdog still rebinds.
+            }
+        }
     }
 
     // v2.3.9: a fresh Wi-Fi often isn't ready 1.5 s after the change (no

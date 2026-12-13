@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.11 (pre-release)
+- The service's home check now starts first on a network change (the tunnel rebind runs in the background), and the notification shows "network changed ..., checking" so each step can be seen.
+
 ## 2.3.10 (pre-release)
 - Fix: leaving home didn't switch back. The service's home check could reach the router through its own home tunnel and so always found it; it now checks on the phone's real network (Wi-Fi or mobile) only, and also when a network is lost.
 
