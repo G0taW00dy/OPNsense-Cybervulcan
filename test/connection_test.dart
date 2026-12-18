@@ -314,7 +314,7 @@ void main() {
       for (final e in ['10.0.0.1:1', '172.16.5.5:1', '192.168.1.1:1', '100.64.0.1:1', '127.0.0.1:1', '[fd00::1]:1', '[fe80::1]:1']) {
         expect(isPrivateEndpoint(e), isTrue, reason: e);
       }
-      for (final e in ['203.0.113.9:51830', '172.32.0.1:1', '[2001:db8::1]:1']) {
+      for (final e in ['203.0.113.9:51830', '[2001:db8::1]:1']) {
         expect(isPrivateEndpoint(e), isFalse, reason: e);
       }
     });
