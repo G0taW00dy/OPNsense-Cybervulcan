@@ -317,6 +317,28 @@ Future<String> resolveEndpoint(String host, int port) async {
 /// Last good address per endpoint name (v2.2.3, see [resolveEndpoint]).
 final endpointCache = <String, String>{};
 
+/// v2.3.14: an "ip:port" / "[ip]:port" endpoint inside a private range
+/// (RFC 1918, CGNAT 100.64/10, loopback, link-local, IPv6 ULA / link-local).
+bool isPrivateEndpoint(String endpoint) {
+  var host = endpoint.trim();
+  if (host.startsWith('[')) {
+    host = host.substring(1, host.indexOf(']') < 0 ? host.length : host.indexOf(']'));
+  } else if (host.contains(':') && host.indexOf(':') == host.lastIndexOf(':')) {
+    host = host.substring(0, host.indexOf(':'));
+  }
+  final a = InternetAddress.tryParse(host);
+  if (a == null) return false;
+  if (a.isLoopback || a.isLinkLocal) return true;
+  final b = a.rawAddress;
+  if (a.type == InternetAddressType.IPv4) {
+    return b[0] == 10 ||
+        (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+        (b[0] == 192 && b[1] == 168) ||
+        (b[0] == 100 && b[1] >= 64 && b[1] <= 127);
+  }
+  return (b[0] & 0xfe) == 0xfc;
+}
+
 String endpointWithPort(String address, int port) => address.contains(':') ? '[$address]:$port' : '$address:$port';
 
 /// A way to reach the router from away, tried in order by [RouterLink].
@@ -450,6 +472,26 @@ class RouterLink {
   Timer? _idle;
   String? _tunnelSig;
   int? _tunnelPort;
+
+  /// v2.3.14: resolved endpoint of the running tunnel, and whether the phone
+  /// VPN needs the tunnel kept up (see [check]).
+  String? _tunnelEndpoint;
+  bool _keepTunnel = false;
+
+  /// v2.3.14: last public (internet) address per endpoint name. On the home
+  /// Wi-Fi a home name may resolve to an inside address; a tunnel kept up at
+  /// home must not carry that out of the house.
+  final Map<String, String> _publicEndpoints = {};
+
+  String _guardEndpoint(String host, String endpoint) {
+    final h = host.trim().toLowerCase();
+    if (InternetAddress.tryParse(h) != null) return endpoint; // typed as an address: use it
+    if (!isPrivateEndpoint(endpoint)) {
+      _publicEndpoints[h] = endpoint;
+      return endpoint;
+    }
+    return _publicEndpoints[h] ?? endpoint;
+  }
   List<int>? _token;
 
   String? _tsSig;
@@ -475,7 +517,19 @@ class RouterLink {
 
   /// [background]: the app is not in the foreground (Android): in-app engines
   /// are not started then; the device's own Tailscale app can still be used.
-  Future<LinkStatus> check(AppConfig cfg, WireGuardSecrets secrets, {bool background = false}) async {
+  ///
+  /// [keepTunnel] (v2.3.14, Android phone-VPN modes Home devices / Home +
+  /// Proton / Everything): the phone VPN carries other apps' traffic through
+  /// the home tunnel, so the tunnel is never closed for being idle and stays
+  /// up (idle) at home too - leaving home then only moves it onto mobile data
+  /// (the native network-change rebind), with no wait for the app to run.
+  Future<LinkStatus> check(AppConfig cfg, WireGuardSecrets secrets,
+      {bool background = false, bool keepTunnel = false}) async {
+    _keepTunnel = keepTunnel;
+    if (keepTunnel) {
+      _idle?.cancel();
+      _idle = null;
+    }
     final target = RouterTarget.fromConfig(cfg);
     if (target == null) {
       await _allDown();
@@ -485,7 +539,14 @@ class RouterLink {
     final d = await _probe(target, direct, directTimeout);
     if (d.ok) {
       _route = direct;
-      await _allDown(keepHeldTailscale: true);
+      if (keepTunnel && tunnel.isAvailable && remoteAccessProblems(cfg, secrets).isEmpty) {
+        // v2.3.14: home tunnel stays up (idle) at home; the phone VPN routes
+        // nothing into it there ("at home - all direct").
+        if (!_tsHeld) await _tsDown();
+        await _ensureTunnel(cfg, secrets, target);
+      } else {
+        await _allDown(keepHeldTailscale: true);
+      }
       return status = const LinkStatus(LinkState.connected);
     }
 
@@ -573,13 +634,18 @@ class RouterLink {
       // Not the keys themselves: just whether they changed.
       secrets.privateKey.hashCode, secrets.presharedKey.hashCode,
     ].join('|');
-    if (_tunnelPort != null && sig == _tunnelSig) return null;
     final String endpoint;
     try {
-      endpoint = await _resolve(cfg.wgEndpointHost, cfg.wgEndpointPort);
+      endpoint = _guardEndpoint(cfg.wgEndpointHost, await _resolve(cfg.wgEndpointHost, cfg.wgEndpointPort));
     } on Object catch (e) {
+      // Up already: keep it (a lookup can fail for a moment, e.g. while the
+      // network changes).
+      if (_tunnelPort != null && sig == _tunnelSig) return null;
       return 'cannot resolve ${cfg.wgEndpointHost}: $e';
     }
+    // v2.3.14: the tunnel can now stay up for hours, so follow the home
+    // name: restart only when its address changed (new WAN address).
+    if (_tunnelPort != null && sig == _tunnelSig && endpoint == _tunnelEndpoint) return null;
     final token = _newToken();
     try {
       _tunnelPort = await tunnel.up(TunnelSpec(
@@ -595,6 +661,7 @@ class RouterLink {
       ));
       _token = token;
       _tunnelSig = sig;
+      _tunnelEndpoint = endpoint;
       return null;
     } on TunnelException catch (e) {
       _tunnelPort = null;
@@ -760,6 +827,13 @@ class RouterLink {
 
   void _touch() {
     _idle?.cancel();
+    // v2.3.14: the phone VPN needs the tunnel - never close it for being idle
+    // (the app's own checks were the only "activity", so away from home the
+    // tunnel closed 3 min after each 5-min background check).
+    if (_keepTunnel) {
+      _idle = null;
+      return;
+    }
     _idle = Timer(idleTimeout, () => unawaited(_allDown(keepHeldTailscale: true)));
   }
 
@@ -771,6 +845,7 @@ class RouterLink {
     _tunnelPort = null;
     _token = null;
     _tunnelSig = null;
+    _tunnelEndpoint = null;
     await tunnel.down();
   }
 

@@ -1043,8 +1043,8 @@ class CybervulcanController extends ChangeNotifier {
     // In the background (Android) no in-app engine is started (v2.1: the
     // device's own Tailscale app may still be used, as in v2.0) - unless a
     // system-VPN mode needs the tunnel kept up.
-    final ls = await link.check(config, _wg,
-        background: !_foreground && !homeLink.keepTunnelInBackground(config));
+    final keep = homeLink.keepTunnelInBackground(config);
+    final ls = await link.check(config, _wg, background: !_foreground && !keep, keepTunnel: keep);
     if (!ls.connected) {
       return HouseSnapshot(
         fetchedAt: now,
@@ -2069,7 +2069,9 @@ class CybervulcanController extends ChangeNotifier {
     unawaited(_netSub?.cancel());
     _backgroundTimer?.cancel();
     _client?.close();
-    unawaited(link.close());
+    // v2.3.14: the phone VPN service outlives the screen - leave its home
+    // tunnel running when the app's screen is closed.
+    if (!homeLink.keepTunnelInBackground(config)) unawaited(link.close());
     unawaited(_events.close());
     super.dispose();
   }

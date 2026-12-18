@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.14 (pre-release)
+- Fix: away from home, home devices (Home Assistant, cameras, router) stopped answering a few minutes after the app went to the background until it was opened again, while the internet kept working. The home tunnel was closed after 3 minutes without the app's own checks (every 5 minutes in the background); traffic from other apps through the phone VPN didn't count. In Home devices, Home + Proton and Everything the home tunnel is now never closed for being idle.
+- Fix: leaving home started with no home tunnel - the app closed it at home and the VPN service, which switches to away by itself, can't start it. The home tunnel now stays up (idle, carrying nothing) at home in those modes, so leaving only moves it onto mobile data within seconds.
+- The tunnel now follows the home name: it restarts on a new home internet address, and never uses an inside (private) address the home name may give on the home Wi-Fi.
 ## 2.3.13 (pre-release)
 - Fix: changing the mode on the Status page at home didn't reach the phone VPN until Settings > Save. The app now always hands the chosen mode to the VPN service, which switches to "at home" by itself.
 

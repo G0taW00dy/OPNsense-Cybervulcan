@@ -242,6 +242,84 @@ void main() {
     });
   });
 
+  // v2.3.14: phone-VPN modes (Home devices / Home + Proton / Everything)
+  // need the home tunnel up whenever the Android VPN service carries traffic.
+  group('RouterLink keepTunnel (v2.3.14)', () {
+    RouterProbe probe(bool Function() home) =>
+        (t, r, timeout) async => ProbeResult(r.viaTunnel || home() ? ProbeKind.ok : ProbeKind.unreachable);
+
+    test('at home the tunnel comes up and stays up (idle), route stays direct', () async {
+      final tun = FakeTunnel();
+      final link = RouterLink(
+          tunnel: tun, resolver: (h, p) async => '203.0.113.9:$p', probe: probe(() => true));
+      final s = await link.check(remoteCfg(), secrets, keepTunnel: true);
+      expect(s.state, LinkState.connected);
+      expect(s.viaTunnel, isFalse);
+      expect(tun.started, hasLength(1));
+      expect(tun.downs, 0);
+      expect(link.routeFor(RouterTarget.fromConfig(remoteCfg())!).viaTunnel, isFalse);
+      // Without keepTunnel (App only) home still closes it.
+      await link.check(remoteCfg(), secrets);
+      expect(tun.downs, 1);
+    });
+
+    test('leaving home: the same tunnel carries on, no restart', () async {
+      final tun = FakeTunnel();
+      var home = true;
+      final link = RouterLink(
+          tunnel: tun, resolver: (h, p) async => '203.0.113.9:$p', probe: probe(() => home));
+      await link.check(remoteCfg(), secrets, keepTunnel: true);
+      home = false;
+      final s = await link.check(remoteCfg(), secrets, keepTunnel: true);
+      expect(s.viaTunnel, isTrue);
+      expect(tun.started, hasLength(1));
+      expect(tun.downs, 0);
+    });
+
+    test('never closed for being idle', () async {
+      final tun = FakeTunnel();
+      final link = RouterLink(
+          tunnel: tun,
+          resolver: (h, p) async => '203.0.113.9:$p',
+          probe: probe(() => false),
+          idleTimeout: const Duration(milliseconds: 20));
+      await link.check(remoteCfg(), secrets, keepTunnel: true);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(tun.downs, 0);
+      expect(link.tunnelUp, isTrue);
+    });
+
+    test('new home address: tunnel restarted on the new one', () async {
+      final tun = FakeTunnel();
+      var ip = '203.0.113.9';
+      final link = RouterLink(tunnel: tun, resolver: (h, p) async => '$ip:$p', probe: probe(() => false));
+      await link.check(remoteCfg(), secrets, keepTunnel: true);
+      ip = '198.51.100.7';
+      await link.check(remoteCfg(), secrets, keepTunnel: true);
+      expect(tun.started.map((s) => s.endpoint), ['203.0.113.9:51830', '198.51.100.7:51830']);
+    });
+
+    test('inside address for the home name: last public address used', () async {
+      final tun = FakeTunnel();
+      var ip = '203.0.113.9';
+      final link = RouterLink(tunnel: tun, resolver: (h, p) async => '$ip:$p', probe: probe(() => false));
+      await link.check(remoteCfg(), secrets, keepTunnel: true);
+      ip = '10.10.10.254';
+      await link.check(remoteCfg(), secrets, keepTunnel: true);
+      expect(tun.started, hasLength(1));
+      expect(tun.started.single.endpoint, '203.0.113.9:51830');
+    });
+
+    test('private endpoint ranges', () {
+      for (final e in ['10.0.0.1:1', '172.16.5.5:1', '192.168.1.1:1', '100.64.0.1:1', '127.0.0.1:1', '[fd00::1]:1', '[fe80::1]:1']) {
+        expect(isPrivateEndpoint(e), isTrue, reason: e);
+      }
+      for (final e in ['203.0.113.9:51830', '172.32.0.1:1', '[2001:db8::1]:1']) {
+        expect(isPrivateEndpoint(e), isFalse, reason: e);
+      }
+    });
+  });
+
   group('TLS name check against a real local server', () {
     late SecurityContext serverCtx;
     late HttpServer server;
