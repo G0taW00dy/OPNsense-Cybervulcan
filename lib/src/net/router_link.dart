@@ -630,7 +630,7 @@ class RouterLink {
     final sig = [
       cfg.wgEndpointHost, cfg.wgEndpointPort, cfg.wgServerPublicKey, cfg.wgAddress,
       // v2.1: AllowedIPs include what the remote mode needs (home devices / everything).
-      tunnelAllowedIps(cfg).join(','), cfg.wgKeepalive, cfg.routerTunnelIp, target.port,
+      tunnelAllowedIps(cfg).join(','), cfg.wgKeepalive, cfg.wgMtu, cfg.routerTunnelIp, target.port,
       // Not the keys themselves: just whether they changed.
       secrets.privateKey.hashCode, secrets.presharedKey.hashCode,
     ].join('|');
@@ -656,6 +656,7 @@ class RouterLink {
         address: cfg.wgAddress.trim(),
         allowedIps: tunnelAllowedIps(cfg),
         keepalive: cfg.wgKeepalive,
+        mtu: cfg.wgMtu,
         target: '${cfg.routerTunnelIp}:${target.port}',
         token: base64.encode(token),
       ));

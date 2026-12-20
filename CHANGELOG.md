@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.15 (pre-release)
+- Fix: on some mobile networks the tunnels connected but stalled - small things (DNS, the start of a connection) worked, bigger replies such as a TLS certificate never arrived, so Home Assistant and websites failed while Wi-Fi was fine. The in-app tunnels now use a 1200-byte packet size by default, so every tunnel packet fits in 1280 bytes.
+- New setting: Remote access > Advanced tunnel settings > Tunnel packet size (MTU), 576-1420, used by the home and Proton tunnels. Lower it if pages stall on a network; raise it on fast home networks.
 ## 2.3.14 (pre-release)
 - Fix: away from home, home devices (Home Assistant, cameras, router) stopped answering a few minutes after the app went to the background until it was opened again, while the internet kept working. The home tunnel was closed after 3 minutes without the app's own checks (every 5 minutes in the background); traffic from other apps through the phone VPN didn't count. In Home devices, Home + Proton and Everything the home tunnel is now never closed for being idle.
 - Fix: leaving home started with no home tunnel - the app closed it at home and the VPN service, which switches to away by itself, can't start it. The home tunnel now stays up (idle, carrying nothing) at home in those modes, so leaving only moves it onto mobile data within seconds.

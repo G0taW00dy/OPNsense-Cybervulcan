@@ -174,6 +174,14 @@ PersistentKeepalive = 25
       expect(AppConfig.decode(null).certName, '');
     });
 
+    test('v2.3.15 tunnel packet size: default 1200, kept, out of range -> default', () {
+      expect(const AppConfig().wgMtu, 1200);
+      final c = const AppConfig().copyWith(wgMtu: 1120);
+      expect(AppConfig.decode(c.encode()).wgMtu, 1120);
+      expect(AppConfig.decode(c.copyWith(wgMtu: 9000).encode()).wgMtu, 1200);
+      expect(AppConfig.decode(c.copyWith(wgMtu: 100).encode()).wgMtu, 1200);
+    });
+
     test('a bare IP is accepted as https', () {
       expect(normaliseRouterAddress('10.10.10.254'), 'https://10.10.10.254');
       expect(normaliseRouterAddress(' https://10.10.10.254/ '), 'https://10.10.10.254');

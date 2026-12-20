@@ -1956,7 +1956,7 @@ class CybervulcanController extends ChangeNotifier {
       'address': c.address!.split(',').first.trim(),
       'allowedIPs': const ['0.0.0.0/0'],
       'keepalive': (c.keepalive ?? 0) > 0 ? c.keepalive : 25,
-      'mtu': 1280,
+      'mtu': config.wgMtu,
     });
     return err == null ? null : 'Proton tunnel: $err';
   }

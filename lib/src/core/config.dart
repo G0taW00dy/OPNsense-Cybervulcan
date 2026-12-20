@@ -58,6 +58,7 @@ class AppConfig {
     this.wgAddress = '',
     this.wgAllowedIps = '10.10.10.254/32',
     this.wgKeepalive = 25,
+    this.wgMtu = 1200,
     this.routerLanIp = '',
     this.tailscaleEnabled = false,
     this.tailscaleAddress = '',
@@ -180,6 +181,12 @@ class AppConfig {
 
   /// Persistent keepalive in seconds (0 = off).
   final int wgKeepalive;
+
+  /// v2.3.15: packet size inside the in-app WireGuard tunnels (home and
+  /// Proton). 1200 keeps every tunnel packet (+80 bytes WireGuard/UDP/IP)
+  /// within 1280, which mobile networks with a small path MTU still carry
+  /// (seen on a mobile network: small packets passed, TLS certificates were lost at 1280).
+  final int wgMtu;
 
   // ---- v2.0
 
@@ -478,6 +485,7 @@ class AppConfig {
     String? wgAddress,
     String? wgAllowedIps,
     int? wgKeepalive,
+    int? wgMtu,
     String? routerLanIp,
     bool? tailscaleEnabled,
     String? tailscaleAddress,
@@ -562,6 +570,7 @@ class AppConfig {
         wgAddress: wgAddress ?? this.wgAddress,
         wgAllowedIps: wgAllowedIps ?? this.wgAllowedIps,
         wgKeepalive: wgKeepalive ?? this.wgKeepalive,
+        wgMtu: wgMtu ?? this.wgMtu,
         routerLanIp: routerLanIp ?? this.routerLanIp,
         tailscaleEnabled: tailscaleEnabled ?? this.tailscaleEnabled,
         tailscaleAddress: tailscaleAddress ?? this.tailscaleAddress,
@@ -647,6 +656,7 @@ class AppConfig {
         'wgAddress': wgAddress,
         'wgAllowedIps': wgAllowedIps,
         'wgKeepalive': wgKeepalive,
+        'wgMtu': wgMtu,
         'routerLanIp': routerLanIp,
         'tailscaleEnabled': tailscaleEnabled,
         'tailscaleAddress': tailscaleAddress,
@@ -726,6 +736,7 @@ class AppConfig {
     }
     final port = i('wgEndpointPort', d.wgEndpointPort);
     final keepalive = i('wgKeepalive', d.wgKeepalive, min: 0);
+    final mtu = i('wgMtu', d.wgMtu, min: 576);
 
     final nets = <NamedNetwork>[];
     final rawNets = j['networks'];
@@ -775,6 +786,7 @@ class AppConfig {
       wgAddress: o('wgAddress') ?? '',
       wgAllowedIps: s('wgAllowedIps', d.wgAllowedIps),
       wgKeepalive: keepalive > 65535 ? d.wgKeepalive : keepalive,
+      wgMtu: mtu > 1420 ? d.wgMtu : mtu,
       routerLanIp: s('routerLanIp', d.routerLanIp),
       tailscaleEnabled: b('tailscaleEnabled', d.tailscaleEnabled),
       tailscaleAddress: o('tailscaleAddress') ?? '',

@@ -174,6 +174,7 @@ class _RemoteAccessEditorState extends State<RemoteAccessEditor> {
       'address': c.wgAddress,
       'allowed': c.wgAllowedIps,
       'keepalive': '${c.wgKeepalive}',
+      'mtu': '${c.wgMtu}',
     };
     for (final e in values.entries) {
       (_t[e.key] ??= TextEditingController()).text = e.value;
@@ -194,6 +195,7 @@ class _RemoteAccessEditorState extends State<RemoteAccessEditor> {
   void _changed() {
     final port = int.tryParse(_v('port'));
     final ka = int.tryParse(_v('keepalive'));
+    final mtu = int.tryParse(_v('mtu'));
     widget.onChanged(widget.config.copyWith(
       wgEndpointHost: _v('host'),
       wgEndpointPort: port != null && port > 0 && port <= 65535 ? port : null,
@@ -202,6 +204,7 @@ class _RemoteAccessEditorState extends State<RemoteAccessEditor> {
       wgAddress: _v('address'),
       wgAllowedIps: _v('allowed').isEmpty ? null : _v('allowed'),
       wgKeepalive: ka != null && ka >= 0 && ka <= 65535 ? ka : null,
+      wgMtu: mtu != null && mtu >= 576 && mtu <= 1420 ? mtu : null,
     ));
   }
 
@@ -395,7 +398,7 @@ class _RemoteAccessEditorState extends State<RemoteAccessEditor> {
         childrenPadding: EdgeInsets.zero,
         maintainState: true,
         title: Text('Advanced tunnel settings', style: t.titleSmall),
-        subtitle: Text('Router key, tunnel address, Allowed IPs, keepalive, pre-shared key', style: t.bodySmall),
+        subtitle: Text('Router key, tunnel address, Allowed IPs, keepalive, packet size, pre-shared key', style: t.bodySmall),
         children: [
           _field('server', 'Router public key',
               help: 'From the router admin (VPN > WireGuard > Instances, the road-warrior instance).',
@@ -409,6 +412,13 @@ class _RemoteAccessEditorState extends State<RemoteAccessEditor> {
           _field('keepalive', 'Keepalive (seconds)', number: true, validator: (v) {
             final n = int.tryParse(v ?? '');
             return n != null && n >= 0 && n <= 65535 ? null : '0-65535';
+          }),
+          _field('mtu', 'Tunnel packet size (MTU)', number: true,
+              help: 'Used by the home and Proton tunnels. 1200 works on almost every network; '
+                  'if pages stall on a mobile network (small things load, big ones never finish), go lower, e.g. 1120. '
+                  'Up to 1420 on fast home networks.', validator: (v) {
+            final n = int.tryParse(v ?? '');
+            return n != null && n >= 576 && n <= 1420 ? null : '576-1420';
           }),
           Row(children: [
             Expanded(
